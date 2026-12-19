@@ -1,0 +1,750 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ------------------------------------------------------------------
+    // Common Auth & Role Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAirUniversityUser() {
+      return isSignedIn()
+          && request.auth.token.email is string
+          && request.auth.token.email_verified == true
+          && request.auth.token.email.lower().matches('^[^@]+@students\\.au\\.edu\\.pk$');
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasUserProfile() {
+      return isAirUniversityUser()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return hasUserProfile() && currentUserDoc().data.role == 'admin';
+    }
+
+    function isModeratorOrAdmin() {
+      return hasUserProfile()
+          && currentUserDoc().data.role in ['moderator', 'admin'];
+    }
+
+    // ------------------------------------------------------------------
+    // Common Validation Helpers
+    // ------------------------------------------------------------------
+    function isValidItemType(value) {
+      return value in ['lost', 'found'];
+    }
+
+    function isValidItemStatus(value) {
+      return value in ['open', 'claimed', 'resolved', 'archived'];
+    }
+
+    function isValidCategory(value) {
+      return value in [
+        'Electronics',
+        'ID Cards & Documents',
+        'Books & Stationery',
+        'Wallets & Bags',
+        'Keys',
+        'Accessories',
+        'Other'
+      ];
+    }
+
+    function isValidCampusLocation(value) {
+      return value in [
+        'A-Block',
+        'B-Block',
+        'C-Block',
+        'Mini-Block',
+        'NCSA-Block',
+        'FMC-Block',
+        'Admin-Block',
+        'LTC-Block',
+        'IAA-Block',
+        'IAA-Block Stairs',
+        'Library',
+        'Auditorium',
+        'Main Sports Complex',
+        'Outdoor Sports Ground / Futsal Courts',
+        'Upper Cafe',
+        'Lower Cafe',
+        'Cafe Stairs',
+        'Upper Cafe Parking',
+        'Lower Cafe Parking',
+        'Cafe Parking',
+        'FMC Parking',
+        'C-Block Parking',
+        'Sitting Area Outside A-Block',
+        'Sitting Area Outside B-Block',
+        'Sitting Area Outside C-Block',
+        'Lecture Hall',
+        'Conference Hall',
+        'Boys Common Room',
+        'Girls Common Room',
+        'Student Affairs Centre',
+        'Gate Area',
+        'Outside of University'
+      ];
+    }
+
+    // Allow only null or bounded client-compressed image data URIs (blocks
+    // arbitrary external tracking URLs, SVG/HTML data URIs, and oversized payloads).
+    function isValidImageDataUri(value) {
+      return value == null
+          || (value is string
+              && value.size() <= 200000
+              && ((value.size() > 23 && value[0:23] == 'data:image/jpeg;base64,')
+                  || (value.size() > 22 && value[0:22] == 'data:image/png;base64,')
+                  || (value.size() > 23 && value[0:23] == 'data:image/webp;base64,')));
+    }
+
+    function isValidOptionalBoundedString(value, maxLen) {
+      return value == null || (value is string && value.size() <= maxLen);
+    }
+
+    function isValidOptionalItemLocation(data) {
+  return !('location' in data)
+      || data.location == null
+      || (data.location is map
+          && data.location.keys().hasOnly([
+            'latitude', 'longitude', 'label', 'capturedAt'
+          ])
+          && data.location.keys().hasAll([
+            'latitude', 'longitude', 'capturedAt'
+          ])
+          && data.location.latitude is number
+          && data.location.latitude >= -90
+          && data.location.latitude <= 90
+          && data.location.longitude is number
+          && data.location.longitude >= -180
+          && data.location.longitude <= 180
+          && (!('label' in data.location)
+              || isValidOptionalBoundedString(data.location.label, 120))
+          && data.location.capturedAt is timestamp);
+}
+
+    function itemDocPath(itemId) {
+      return /databases/$(database)/documents/items/$(itemId);
+    }
+
+    function claimDocPath(claimId) {
+      return /databases/$(database)/documents/claims/$(claimId);
+    }
+
+    function isValidLastClaimId(data) {
+      return !('lastClaimId' in data)
+          || data.lastClaimId == null
+          || (data.lastClaimId is string
+              && data.lastClaimId.size() > 0
+              && data.lastClaimId.size() <= 200);
+    }
+
+    function countOrZero(data, field) {
+      return (field in data && data[field] is int) ? data[field] : 0;
+    }
+
+    function hasNoBlockingClaimsOrHandovers(data) {
+      return countOrZero(data, 'activeClaimCount') == 0
+          && countOrZero(data, 'approvedClaimCount') == 0
+          && countOrZero(data, 'approvedUnconfirmedCount') == 0;
+    }
+
+    function isCreatingValidClaimForItem(itemId) {
+      let path = claimDocPath(itemId + '_' + request.auth.uid);
+      return !exists(path)
+          && existsAfter(path)
+          && getAfter(path).data.itemId == itemId
+          && getAfter(path).data.claimantUid == request.auth.uid
+          && getAfter(path).data.posterUid == resource.data.postedByUid
+          && getAfter(path).data.status == 'pending';
+    }
+
+    function isWithdrawingOwnClaimForItem(itemId) {
+      let claimId = itemId + '_' + request.auth.uid;
+      let path = claimDocPath(claimId);
+      return request.resource.data.lastClaimId == claimId
+          && exists(path)
+          && get(path).data.itemId == itemId
+          && get(path).data.claimantUid == request.auth.uid
+          && get(path).data.status == 'pending'
+          && existsAfter(path)
+          && getAfter(path).data.status == 'withdrawn';
+    }
+
+    function isRejectingPendingClaimForItem(itemId) {
+      let claimId = request.resource.data.lastClaimId;
+      let path = claimDocPath(claimId);
+      return claimId is string
+          && exists(path)
+          && get(path).data.itemId == itemId
+          && get(path).data.status == 'pending'
+          && get(path).data.claimantUid != request.auth.uid
+          && existsAfter(path)
+          && getAfter(path).data.status == 'rejected';
+    }
+
+    function isApprovingPendingClaimForItem(itemId) {
+      let claimId = request.resource.data.lastClaimId;
+      let path = claimDocPath(claimId);
+      return claimId is string
+          && exists(path)
+          && get(path).data.itemId == itemId
+          && get(path).data.status == 'pending'
+          && get(path).data.claimantUid != request.auth.uid
+          && existsAfter(path)
+          && getAfter(path).data.status == 'approved';
+    }
+
+    function isConfirmingHandoverForItem(itemId) {
+      let claimId = request.resource.data.lastClaimId;
+      let path = claimDocPath(claimId);
+      return claimId is string
+          && exists(path)
+          && get(path).data.itemId == itemId
+          && get(path).data.status == 'approved'
+          && (!('handoverConfirmed' in get(path).data)
+              || get(path).data.handoverConfirmed == false)
+          && get(path).data.claimantUid != request.auth.uid
+          && existsAfter(path)
+          && getAfter(path).data.handoverConfirmed == true;
+    }
+
+    function isValidItemCoreFields(data) {
+      return data.title is string
+          && data.title.size() >= 3
+          && data.title.size() <= 80
+          && data.description is string
+          && data.description.size() >= 10
+          && data.description.size() <= 500
+          && isValidCategory(data.category)
+          && isValidCampusLocation(data.campusLocation)
+          && data.incidentDate is timestamp
+          && (!('imageUrl' in data) || isValidImageDataUri(data.imageUrl))
+          && (!('hasVerificationQuestion' in data)
+              || data.hasVerificationQuestion is bool)
+          && isValidLastClaimId(data)
+          && isValidOptionalItemLocation(data);
+    }
+
+    // Owners cannot directly reopen a 'claimed' item or resolve it while
+    // pending claims remain unresolved.
+    function isValidOwnerDirectStatusTransition(dataBefore, dataAfter) {
+      let oldStatus = dataBefore.status;
+      let newStatus = dataAfter.status;
+      let activeClaims = countOrZero(dataBefore, 'activeClaimCount');
+      return (oldStatus == 'open' && newStatus in ['open', 'resolved'] && (newStatus == 'open' || activeClaims == 0))
+          || (oldStatus == 'claimed' && newStatus == 'claimed')
+          || (oldStatus == 'resolved' && newStatus == 'resolved');
+    }
+
+    function isValidReopenStatusAfterDecrement(dataBefore, dataAfter) {
+      let oldStatus = dataBefore.status;
+      let newStatus = dataAfter.status;
+      let newActive = dataAfter.activeClaimCount;
+      return (newActive == 0 && oldStatus == 'claimed' && newStatus == 'open')
+          || (newActive > 0 && newStatus == oldStatus)
+          || (oldStatus != 'claimed' && newStatus == oldStatus);
+    }
+
+    // ------------------------------------------------------------------
+    // Users
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isAirUniversityUser()
+          && (request.auth.uid == userId || isModeratorOrAdmin());
+
+      allow create: if isAirUniversityUser()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly([
+            'uid', 'email', 'displayName', 'photoUrl',
+            'role', 'campus', 'createdAt', 'lastLoginAt'
+          ])
+          && request.resource.data.uid == userId
+          && request.resource.data.email is string
+          && request.resource.data.email.lower() == request.auth.token.email.lower()
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 120
+          && isValidOptionalBoundedString(request.resource.data.photoUrl, 500)
+          && request.resource.data.campus is string
+          && request.resource.data.campus.size() <= 120
+          && request.resource.data.role == 'student';
+
+      allow update: if isAirUniversityUser()
+          && (
+            (request.auth.uid == userId
+                && request.resource.data.uid == resource.data.uid
+                && request.resource.data.email == resource.data.email
+                && request.resource.data.role == resource.data.role
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'uid', 'email', 'displayName', 'photoUrl',
+                  'role', 'campus', 'createdAt', 'lastLoginAt'
+                ])
+                && (!('createdAt' in request.resource.data.diff(resource.data).affectedKeys())
+                    || !('createdAt' in resource.data)
+                    || resource.data.createdAt == null)
+                && (!('lastLoginAt' in request.resource.data.diff(resource.data).affectedKeys())
+                    || request.resource.data.lastLoginAt == request.time)
+                && request.resource.data.displayName is string
+                && request.resource.data.displayName.size() <= 120
+                && isValidOptionalBoundedString(request.resource.data.photoUrl, 500)
+                && request.resource.data.campus is string
+                && request.resource.data.campus.size() <= 120)
+            || (isAdmin()
+                && request.resource.data.uid == resource.data.uid
+                && request.resource.data.email == resource.data.email
+                && request.resource.data.role in ['student', 'moderator', 'admin']
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']))
+          );
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Items
+    // ------------------------------------------------------------------
+    match /items/{itemId} {
+      allow read: if isAirUniversityUser();
+
+      allow create: if isAirUniversityUser()
+          && request.resource.data.keys().hasOnly([
+            'id', 'type', 'title', 'description', 'category',
+            'campusLocation', 'incidentDate', 'createdAt', 'updatedAt',
+            'imageUrl', 'status', 'postedByUid', 'postedByName',
+            'postedByEmail', 'hasVerificationQuestion', 'archivedAt',
+            'activeClaimCount', 'approvedClaimCount',
+            'approvedUnconfirmedCount', 'lastClaimId', 'location'
+          ])
+          && request.resource.data.id == itemId
+          && request.resource.data.postedByUid == request.auth.uid
+          && request.resource.data.postedByEmail is string
+          && request.resource.data.postedByEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.postedByName is string
+          && request.resource.data.postedByName.size() >= 1
+          && request.resource.data.postedByName.size() <= 120
+          && isValidItemType(request.resource.data.type)
+          && isValidItemCoreFields(request.resource.data)
+          && request.resource.data.status == 'open'
+          && (!('archivedAt' in request.resource.data) || request.resource.data.archivedAt == null)
+          && (!('activeClaimCount' in request.resource.data) || request.resource.data.activeClaimCount == 0)
+          && (!('approvedClaimCount' in request.resource.data) || request.resource.data.approvedClaimCount == 0)
+          && (!('approvedUnconfirmedCount' in request.resource.data) || request.resource.data.approvedUnconfirmedCount == 0)
+          && (!('lastClaimId' in request.resource.data) || request.resource.data.lastClaimId == null)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAirUniversityUser()
+          && (
+            // 1. Item owner edits their own non-archived item (no ownership or
+            //    counter tampering, cannot archive/restore, cannot reopen claimed
+            //    items directly, cannot resolve while pending claims exist).
+            (resource.data.postedByUid == request.auth.uid
+                && resource.data.status != 'archived'
+                && request.resource.data.postedByUid == resource.data.postedByUid
+                && request.resource.data.postedByEmail == resource.data.postedByEmail
+                && request.resource.data.postedByName == resource.data.postedByName
+                && request.resource.data.type == resource.data.type
+                && request.resource.data.id == resource.data.id
+                && request.resource.data.createdAt == resource.data.createdAt
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'title', 'description', 'category', 'campusLocation',
+                  'incidentDate', 'imageUrl', 'hasVerificationQuestion',
+                  'location', 'status', 'updatedAt'
+                ])
+                && isValidItemCoreFields(request.resource.data)
+                && isValidOwnerDirectStatusTransition(resource.data, request.resource.data)
+                && request.resource.data.updatedAt == request.time)
+            // 2. Moderator or admin moderation / archiving updates (cannot reopen
+            //    a claimed item or archive an item while unresolved claims exist).
+            || (isModeratorOrAdmin()
+                && request.resource.data.postedByUid == resource.data.postedByUid
+                && request.resource.data.postedByEmail == resource.data.postedByEmail
+                && request.resource.data.postedByName == resource.data.postedByName
+                && request.resource.data.type == resource.data.type
+                && request.resource.data.id == resource.data.id
+                && request.resource.data.createdAt == resource.data.createdAt
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'title', 'description', 'category', 'campusLocation',
+                  'incidentDate', 'imageUrl', 'hasVerificationQuestion',
+                  'status', 'archivedAt', 'updatedAt'
+                ])
+                && isValidItemCoreFields(request.resource.data)
+                && isValidItemStatus(request.resource.data.status)
+                && !(resource.data.status == 'claimed'
+                    && request.resource.data.status == 'open'
+                    && countOrZero(resource.data, 'activeClaimCount') > 0)
+                && !(request.resource.data.status == 'archived'
+                    && (countOrZero(resource.data, 'activeClaimCount') > 0
+                        || countOrZero(resource.data, 'approvedUnconfirmedCount') > 0))
+                && (!('archivedAt' in request.resource.data)
+                    || request.resource.data.archivedAt == null
+                    || request.resource.data.archivedAt is timestamp)
+                && request.resource.data.updatedAt == request.time)
+            // 3. Claimant atomically creates a valid pending claim and increments
+            //    activeClaimCount (+1), moving open -> claimed.
+            || (resource.data.postedByUid != request.auth.uid
+                && resource.data.status in ['open', 'claimed']
+                && request.resource.data.status == 'claimed'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'activeClaimCount', 'lastClaimId', 'updatedAt'
+                ])
+                && request.resource.data.activeClaimCount == countOrZero(resource.data, 'activeClaimCount') + 1
+                && request.resource.data.lastClaimId == itemId + '_' + request.auth.uid
+                && request.resource.data.updatedAt == request.time
+                && isCreatingValidClaimForItem(itemId))
+            // 4. Claimant atomically withdraws their own pending claim (-1),
+            //    reopening claimed -> open ONLY when activeClaimCount reaches 0.
+            || (resource.data.postedByUid != request.auth.uid
+                && countOrZero(resource.data, 'activeClaimCount') >= 1
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'activeClaimCount', 'lastClaimId', 'updatedAt'
+                ])
+                && request.resource.data.activeClaimCount == countOrZero(resource.data, 'activeClaimCount') - 1
+                && isValidReopenStatusAfterDecrement(resource.data, request.resource.data)
+                && request.resource.data.updatedAt == request.time
+                && isWithdrawingOwnClaimForItem(itemId))
+            // 5. Poster or staff atomically rejects a single pending claim (-1),
+            //    reopening claimed -> open ONLY when activeClaimCount reaches 0.
+            || ((resource.data.postedByUid == request.auth.uid || isModeratorOrAdmin())
+                && countOrZero(resource.data, 'activeClaimCount') >= 1
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'activeClaimCount', 'lastClaimId', 'updatedAt'
+                ])
+                && request.resource.data.activeClaimCount == countOrZero(resource.data, 'activeClaimCount') - 1
+                && isValidReopenStatusAfterDecrement(resource.data, request.resource.data)
+                && request.resource.data.updatedAt == request.time
+                && isRejectingPendingClaimForItem(itemId))
+            // 6. Poster or staff atomically approves a pending claim, resolving
+            //    the item, clearing activeClaimCount, and incrementing approved /
+            //    unconfirmed handover counters.
+            || ((resource.data.postedByUid == request.auth.uid || isModeratorOrAdmin())
+                && resource.data.status in ['open', 'claimed']
+                && request.resource.data.status == 'resolved'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'activeClaimCount', 'approvedClaimCount',
+                  'approvedUnconfirmedCount', 'lastClaimId', 'updatedAt'
+                ])
+                && request.resource.data.activeClaimCount == 0
+                && request.resource.data.approvedClaimCount == countOrZero(resource.data, 'approvedClaimCount') + 1
+                && request.resource.data.approvedUnconfirmedCount == countOrZero(resource.data, 'approvedUnconfirmedCount') + 1
+                && request.resource.data.updatedAt == request.time
+                && isApprovingPendingClaimForItem(itemId))
+            // 7. Poster or staff atomically confirms physical handover for an
+            //    approved claim, decrementing approvedUnconfirmedCount (-1).
+            || ((resource.data.postedByUid == request.auth.uid || isModeratorOrAdmin())
+                && countOrZero(resource.data, 'approvedUnconfirmedCount') >= 1
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'approvedUnconfirmedCount', 'lastClaimId', 'updatedAt'
+                ])
+                && request.resource.data.approvedUnconfirmedCount == countOrZero(resource.data, 'approvedUnconfirmedCount') - 1
+                && request.resource.data.updatedAt == request.time
+                && isConfirmingHandoverForItem(itemId))
+          );
+
+      // Owners can ONLY delete their own open item when it has NO pending
+      // claims, NO approved claims, and NO unresolved handovers.
+      allow delete: if isAirUniversityUser()
+          && (
+            (resource.data.postedByUid == request.auth.uid
+                && resource.data.status == 'open'
+                && hasNoBlockingClaimsOrHandovers(resource.data))
+            || isModeratorOrAdmin()
+          );
+
+      // Private verification question & answer stored outside public item documents.
+      match /private/{docId} {
+        allow get: if isAirUniversityUser()
+            && (
+              (docId == 'question')
+              || (docId == 'answer'
+                  && ((exists(itemDocPath(itemId))
+                          && get(itemDocPath(itemId)).data.postedByUid == request.auth.uid)
+                      || isModeratorOrAdmin()))
+            );
+
+        // Disallow bulk listing of private verification docs for regular students.
+        allow list: if isModeratorOrAdmin();
+
+        allow create, update: if isAirUniversityUser()
+            && docId in ['question', 'answer']
+            && existsAfter(itemDocPath(itemId))
+            && (isModeratorOrAdmin()
+                || (getAfter(itemDocPath(itemId)).data.postedByUid == request.auth.uid
+                    && getAfter(itemDocPath(itemId)).data.status != 'archived'))
+            && request.resource.data.itemId == itemId
+            && request.resource.data.posterUid == getAfter(itemDocPath(itemId)).data.postedByUid
+            && request.resource.data.updatedAt == request.time
+            && (
+              (docId == 'question'
+                  && request.resource.data.keys().hasOnly(['itemId', 'posterUid', 'question', 'updatedAt'])
+                  && request.resource.data.question is string
+                  && request.resource.data.question.size() >= 5
+                  && request.resource.data.question.size() <= 250)
+              || (docId == 'answer'
+                  && request.resource.data.keys().hasOnly(['itemId', 'posterUid', 'answer', 'updatedAt'])
+                  && request.resource.data.answer is string
+                  && request.resource.data.answer.size() >= 1
+                  && request.resource.data.answer.size() <= 250)
+            );
+
+        allow delete: if isAirUniversityUser()
+            && ((exists(itemDocPath(itemId))
+                    && get(itemDocPath(itemId)).data.postedByUid == request.auth.uid)
+                || isModeratorOrAdmin());
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Claims (deterministic ID: `${itemId}_${claimantUid}`)
+    // ------------------------------------------------------------------
+    match /claims/{claimId} {
+      allow read: if isAirUniversityUser()
+          && (resource.data.claimantUid == request.auth.uid
+              || resource.data.posterUid == request.auth.uid
+              || isModeratorOrAdmin());
+
+      allow create: if isAirUniversityUser()
+          && request.resource.data.keys().hasOnly([
+            'id', 'itemId', 'itemTitle', 'itemType', 'posterUid',
+            'claimantUid', 'claimantName', 'claimantEmail',
+            'verificationDetails', 'verificationAnswer', 'contactNote',
+            'status', 'reviewerNote', 'handoverConfirmed',
+            'handoverConfirmedAt', 'enteredHandoverCode',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.itemId is string
+          && request.resource.data.itemId.size() > 0
+          && request.resource.data.claimantUid == request.auth.uid
+          && claimId == request.resource.data.itemId + '_' + request.auth.uid
+          && request.resource.data.id == claimId
+          && request.resource.data.claimantEmail is string
+          && request.resource.data.claimantEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.claimantName is string
+          && request.resource.data.claimantName.size() >= 1
+          && request.resource.data.claimantName.size() <= 120
+          && request.resource.data.itemTitle is string
+          && request.resource.data.itemTitle.size() >= 1
+          && request.resource.data.itemTitle.size() <= 120
+          // Verify referenced item exists and posterUid/type/title/status match server-side.
+          && exists(itemDocPath(request.resource.data.itemId))
+          && get(itemDocPath(request.resource.data.itemId)).data.postedByUid == request.resource.data.posterUid
+          && get(itemDocPath(request.resource.data.itemId)).data.postedByUid != request.auth.uid
+          && get(itemDocPath(request.resource.data.itemId)).data.type == request.resource.data.itemType
+          && get(itemDocPath(request.resource.data.itemId)).data.title == request.resource.data.itemTitle
+          && get(itemDocPath(request.resource.data.itemId)).data.status in ['open', 'claimed']
+          && request.resource.data.status == 'pending'
+          && request.resource.data.verificationDetails is string
+          && request.resource.data.verificationDetails.size() >= 10
+          && request.resource.data.verificationDetails.size() <= 1000
+          && (!('verificationAnswer' in request.resource.data)
+              || isValidOptionalBoundedString(request.resource.data.verificationAnswer, 300))
+          && (!('contactNote' in request.resource.data)
+              || isValidOptionalBoundedString(request.resource.data.contactNote, 300))
+          && (!('reviewerNote' in request.resource.data)
+              || request.resource.data.reviewerNote == null)
+          && (!('handoverConfirmed' in request.resource.data)
+              || request.resource.data.handoverConfirmed == false)
+          && (!('handoverConfirmedAt' in request.resource.data)
+              || request.resource.data.handoverConfirmedAt == null)
+          && (!('enteredHandoverCode' in request.resource.data)
+              || request.resource.data.enteredHandoverCode == null)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          // Must atomically create the claimant's secret handover code and
+          // increment the parent item's activeClaimCount (+1).
+          && existsAfter(/databases/$(database)/documents/handover_codes/$(claimId))
+          && getAfter(/databases/$(database)/documents/handover_codes/$(claimId)).data.claimId == claimId
+          && getAfter(/databases/$(database)/documents/handover_codes/$(claimId)).data.itemId == request.resource.data.itemId
+          && getAfter(/databases/$(database)/documents/handover_codes/$(claimId)).data.posterUid == request.resource.data.posterUid
+          && getAfter(/databases/$(database)/documents/handover_codes/$(claimId)).data.claimantUid == request.auth.uid
+          && getAfter(itemDocPath(request.resource.data.itemId)).data.status == 'claimed'
+          && getAfter(itemDocPath(request.resource.data.itemId)).data.lastClaimId == claimId
+          && getAfter(itemDocPath(request.resource.data.itemId)).data.activeClaimCount
+              == countOrZero(get(itemDocPath(request.resource.data.itemId)).data, 'activeClaimCount') + 1;
+
+      allow update: if isAirUniversityUser()
+          && (
+            // 1. Poster or staff approves a PENDING claim (must atomically
+            //    resolve parent item and increment approved/unconfirmed counts).
+            (resource.data.status == 'pending'
+                && (resource.data.posterUid == request.auth.uid || isModeratorOrAdmin())
+                && resource.data.claimantUid != request.auth.uid
+                && request.resource.data.status == 'approved'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'reviewerNote', 'handoverConfirmed', 'updatedAt'
+                ])
+                && isValidOptionalBoundedString(request.resource.data.reviewerNote, 500)
+                && (!('handoverConfirmed' in request.resource.data)
+                    || request.resource.data.handoverConfirmed == false)
+                && request.resource.data.updatedAt == request.time
+                && getAfter(itemDocPath(resource.data.itemId)).data.status == 'resolved'
+                && getAfter(itemDocPath(resource.data.itemId)).data.lastClaimId == claimId
+                && getAfter(itemDocPath(resource.data.itemId)).data.activeClaimCount == 0
+                && getAfter(itemDocPath(resource.data.itemId)).data.approvedClaimCount
+                    == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'approvedClaimCount') + 1
+                && getAfter(itemDocPath(resource.data.itemId)).data.approvedUnconfirmedCount
+                    == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'approvedUnconfirmedCount') + 1)
+            // 2. Poster or staff rejects a PENDING claim (either a single reject
+            //    decrementing activeClaimCount by 1, or a sibling auto-reject in
+            //    the same batch that approves another claim on the same item).
+            || (resource.data.status == 'pending'
+                && (resource.data.posterUid == request.auth.uid || isModeratorOrAdmin())
+                && resource.data.claimantUid != request.auth.uid
+                && request.resource.data.status == 'rejected'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'reviewerNote', 'handoverConfirmed', 'updatedAt'
+                ])
+                && isValidOptionalBoundedString(request.resource.data.reviewerNote, 500)
+                && (!('handoverConfirmed' in request.resource.data)
+                    || request.resource.data.handoverConfirmed == false)
+                && request.resource.data.updatedAt == request.time
+                && (
+                  (getAfter(itemDocPath(resource.data.itemId)).data.lastClaimId == claimId
+                      && getAfter(itemDocPath(resource.data.itemId)).data.activeClaimCount
+                          == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'activeClaimCount') - 1)
+                  || (get(itemDocPath(resource.data.itemId)).data.status in ['open', 'claimed']
+                      && getAfter(itemDocPath(resource.data.itemId)).data.status == 'resolved'
+                      && getAfter(itemDocPath(resource.data.itemId)).data.lastClaimId != claimId
+                      && getAfter(itemDocPath(resource.data.itemId)).data.approvedClaimCount
+                          == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'approvedClaimCount') + 1)
+                ))
+            // 3. Claimant withdraws their own PENDING claim (must atomically
+            //    decrement parent item's activeClaimCount by 1).
+            || (resource.data.status == 'pending'
+                && resource.data.claimantUid == request.auth.uid
+                && request.resource.data.status == 'withdrawn'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status', 'updatedAt'
+                ])
+                && request.resource.data.updatedAt == request.time
+                && getAfter(itemDocPath(resource.data.itemId)).data.lastClaimId == claimId
+                && getAfter(itemDocPath(resource.data.itemId)).data.activeClaimCount
+                    == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'activeClaimCount') - 1)
+            // 4. Poster or staff confirms physical handover once using the
+            //    claimant's secret handover code (cannot duplicate confirm; must
+            //    atomically decrement approvedUnconfirmedCount by 1).
+            || (resource.data.status == 'approved'
+                && (!('handoverConfirmed' in resource.data)
+                    || resource.data.handoverConfirmed == false)
+                && (resource.data.posterUid == request.auth.uid || isModeratorOrAdmin())
+                && resource.data.claimantUid != request.auth.uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'handoverConfirmed', 'enteredHandoverCode',
+                  'handoverConfirmedAt', 'updatedAt'
+                ])
+                && request.resource.data.handoverConfirmed == true
+                && request.resource.data.enteredHandoverCode is string
+                && exists(/databases/$(database)/documents/handover_codes/$(claimId))
+                && request.resource.data.enteredHandoverCode ==
+                    get(/databases/$(database)/documents/handover_codes/$(claimId)).data.code
+                && request.resource.data.handoverConfirmedAt == request.time
+                && request.resource.data.updatedAt == request.time
+                && getAfter(itemDocPath(resource.data.itemId)).data.lastClaimId == claimId
+                && getAfter(itemDocPath(resource.data.itemId)).data.approvedUnconfirmedCount
+                    == countOrZero(get(itemDocPath(resource.data.itemId)).data, 'approvedUnconfirmedCount') - 1)
+          );
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Handover Codes (claimant-generated at claim creation; NEVER readable
+    // or writable by the poster; verified server-side on confirmation)
+    // ------------------------------------------------------------------
+    match /handover_codes/{claimId} {
+      allow get: if isAirUniversityUser()
+          && exists(claimDocPath(claimId))
+          && (get(claimDocPath(claimId)).data.claimantUid == request.auth.uid
+              || isModeratorOrAdmin());
+
+      allow list: if false;
+
+      allow create: if isAirUniversityUser()
+          && !exists(claimDocPath(claimId))
+          && existsAfter(claimDocPath(claimId))
+          && getAfter(claimDocPath(claimId)).data.status == 'pending'
+          && getAfter(claimDocPath(claimId)).data.claimantUid == request.auth.uid
+          && getAfter(claimDocPath(claimId)).data.posterUid != request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            'claimId', 'itemId', 'posterUid', 'claimantUid', 'code', 'createdAt'
+          ])
+          && request.resource.data.claimId == claimId
+          && request.resource.data.itemId == getAfter(claimDocPath(claimId)).data.itemId
+          && request.resource.data.posterUid == getAfter(claimDocPath(claimId)).data.posterUid
+          && request.resource.data.claimantUid == request.auth.uid
+          && request.resource.data.code is string
+          && request.resource.data.code.size() == 8
+          && request.resource.data.code.matches('^[A-Z0-9]{8}$')
+          && request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Abuse Reports (deterministic ID: `${targetType}_${targetId}_${reporterUid}`)
+    // ------------------------------------------------------------------
+    match /abuse_reports/{reportId} {
+      allow read: if isAirUniversityUser()
+          && (isModeratorOrAdmin() || resource.data.reporterUid == request.auth.uid);
+
+      allow create: if isAirUniversityUser()
+          && request.resource.data.keys().hasOnly([
+            'id', 'targetType', 'targetId', 'targetTitle', 'reason',
+            'details', 'reporterUid', 'reporterEmail', 'status',
+            'reviewerNote', 'reviewedByUid', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.targetType in ['item', 'claim']
+          && request.resource.data.targetId is string
+          && request.resource.data.targetId.size() > 0
+          && (
+            (request.resource.data.targetType == 'item'
+                && exists(itemDocPath(request.resource.data.targetId)))
+            || (request.resource.data.targetType == 'claim'
+                && exists(claimDocPath(request.resource.data.targetId))
+                && (get(claimDocPath(request.resource.data.targetId)).data.posterUid == request.auth.uid
+                    || get(claimDocPath(request.resource.data.targetId)).data.claimantUid == request.auth.uid
+                    || isModeratorOrAdmin()))
+          )
+          && request.resource.data.reporterUid == request.auth.uid
+          && reportId == request.resource.data.targetType + '_' + request.resource.data.targetId + '_' + request.auth.uid
+          && request.resource.data.id == reportId
+          && request.resource.data.reporterEmail is string
+          && request.resource.data.reporterEmail.lower() == request.auth.token.email.lower()
+          && request.resource.data.targetTitle is string
+          && request.resource.data.targetTitle.size() <= 120
+          && request.resource.data.reason in [
+            'fake_listing',
+            'offensive_content',
+            'suspicious_claim',
+            'misleading_info',
+            'other'
+          ]
+          && request.resource.data.details is string
+          && request.resource.data.details.size() >= 10
+          && request.resource.data.details.size() <= 500
+          && request.resource.data.status == 'open'
+          && (!('reviewerNote' in request.resource.data) || request.resource.data.reviewerNote == null)
+          && (!('reviewedByUid' in request.resource.data) || request.resource.data.reviewedByUid == null)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+      allow update: if isModeratorOrAdmin()
+          && resource.data.status in ['open', 'reviewed']
+          && request.resource.data.status in ['reviewed', 'resolved', 'dismissed']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'reviewerNote', 'reviewedByUid', 'updatedAt'
+          ])
+          && isValidOptionalBoundedString(request.resource.data.reviewerNote, 500)
+          && request.resource.data.reviewedByUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

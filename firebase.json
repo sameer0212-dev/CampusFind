@@ -1,0 +1,40 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "campusfindapp-c3d0c",
+          "appId": "1:673691153285:android:f30a89ba4dab2abb558aec",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "campusfindapp-c3d0c",
+          "configurations": {
+            "android": "1:673691153285:android:f30a89ba4dab2abb558aec",
+            "web": "1:673691153285:web:9af1598c62d911ed558aec",
+            "windows": "1:673691153285:web:7492764db89263c8558aec"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

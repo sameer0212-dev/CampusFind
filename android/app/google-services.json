@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "673691153285",
+    "project_id": "campusfindapp-c3d0c",
+    "storage_bucket": "campusfindapp-c3d0c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:673691153285:android:f30a89ba4dab2abb558aec",
+        "android_client_info": {
+          "package_name": "com.example.campusfind"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "673691153285-a5lqfs3fj36r3c2ad1irk6ncqe3b4jtd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.campusfind",
+            "certificate_hash": "714240441c04ecceb1628d44be21fa5f38f526ab"
+          }
+        },
+        {
+          "client_id": "673691153285-sk99u8n6633np9ldcdj4lpsffahih063.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.campusfind",
+            "certificate_hash": "6bcea3a374b3d760256de04a4d339156c8a1f6da"
+          }
+        },
+        {
+          "client_id": "673691153285-sgqtqq2jimqt7d48p25oknkrk5m5r1kr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVVEvIWp-xVND1leEQZNQ_N_2Y70V6iG4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "673691153285-sgqtqq2jimqt7d48p25oknkrk5m5r1kr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
