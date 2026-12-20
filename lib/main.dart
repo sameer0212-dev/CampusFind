@@ -13,6 +13,10 @@ import 'theme/theme_registry.dart';
 const String _recaptchaWebSiteKey = String.fromEnvironment(
   'RECAPTCHA_WEB_SITE_KEY',
 );
+const String _appCheckAndroidProvider = String.fromEnvironment(
+  'APPCHECK_ANDROID_PROVIDER',
+  defaultValue: 'playIntegrity',
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,10 +24,20 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Activate App Check on mobile, and on web in debug mode (localhost debug token)
-  // or in release when RECAPTCHA_WEB_SITE_KEY is provided.
+  // Activate App Check on mobile (unless explicitly skipped on Android via
+  // APPCHECK_ANDROID_PROVIDER=skip), and on web in debug mode or when
+  // RECAPTCHA_WEB_SITE_KEY is provided.
   try {
-    if (!kIsWeb || _recaptchaWebSiteKey.isNotEmpty || kDebugMode) {
+    final bool isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final String androidMode = _appCheckAndroidProvider.trim().toLowerCase();
+    final bool skipAndroid = isAndroid && androidMode == 'skip';
+
+    if (skipAndroid) {
+      debugPrint(
+        '[main] App Check skipped on Android (APPCHECK_ANDROID_PROVIDER=skip).',
+      );
+    } else if (!kIsWeb || _recaptchaWebSiteKey.isNotEmpty || kDebugMode) {
       final WebProvider? webProvider = kIsWeb
           ? (_recaptchaWebSiteKey.isNotEmpty
                 ? ReCaptchaEnterpriseProvider(_recaptchaWebSiteKey)
@@ -34,18 +48,25 @@ Future<void> main() async {
                       : null))
           : null;
 
-      await FirebaseAppCheck.instance.activate(
-        providerWeb: webProvider,
-        providerAndroid: kDebugMode
+      final AndroidAppCheckProvider androidProvider = switch (androidMode) {
+        'debug' => const AndroidDebugProvider(),
+        _ => kDebugMode
             ? const AndroidDebugProvider()
             : const AndroidPlayIntegrityProvider(),
+      };
+
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: webProvider,
+        providerAndroid: androidProvider,
         providerApple: kDebugMode
             ? const AppleDebugProvider()
             : const AppleAppAttestWithDeviceCheckFallbackProvider(),
       );
       debugPrint(
         '[main] App Check activated (kIsWeb=$kIsWeb, kDebugMode=$kDebugMode, '
-        'webProvider=${webProvider?.runtimeType}, hasRecaptchaKey=${_recaptchaWebSiteKey.isNotEmpty})',
+        'webProvider=${webProvider?.runtimeType}, '
+        'androidProvider=${androidProvider.runtimeType}, '
+        'hasRecaptchaKey=${_recaptchaWebSiteKey.isNotEmpty})',
       );
     } else {
       debugPrint(
