@@ -516,6 +516,28 @@ class ClaimService {
         'lastClaimId': claimId.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      final itemData = itemSnap.data() ?? <String, dynamic>{};
+      final itemType = (itemData['type'] as String? ?? '').trim();
+      final finderUid = itemType == LostFoundItem.typeFound
+          ? (data['posterUid'] as String? ?? '').trim()
+          : (data['claimantUid'] as String? ?? '').trim();
+      if (finderUid.isNotEmpty) {
+        var bonus = 0;
+        final createdAt = itemData['createdAt'];
+        if (createdAt is Timestamp &&
+            DateTime.now().difference(createdAt.toDate()).inHours <= 24) {
+          bonus = 10;
+        }
+        batch.update(
+          _firestore.collection('users').doc(finderUid),
+          <String, dynamic>{
+            'points': FieldValue.increment(50 + bonus),
+            'returnedCount': FieldValue.increment(1),
+          },
+        );
+      }
+
       await batch.commit();
     } on ClaimOperationException {
       rethrow;

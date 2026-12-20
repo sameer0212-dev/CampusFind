@@ -335,6 +335,7 @@ class _MyPostsTab extends StatelessWidget {
                         height: 58,
                         borderRadius: BorderRadius.circular(12),
                         compact: true,
+                        blurSensitive: item.isPhotoSensitive,
                       ),
                       const SizedBox(width: 12),
                       Expanded(

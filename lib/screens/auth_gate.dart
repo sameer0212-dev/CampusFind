@@ -134,7 +134,7 @@ class _AuthGateState extends State<AuthGate> {
             }
 
             return switch (profile.role) {
-              UserRole.student => StudentHomeScreen(
+              UserRole.student || UserRole.faculty => StudentHomeScreen(
                 user: profile,
                 authService: widget.authService,
               ),

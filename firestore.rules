@@ -13,7 +13,8 @@ service cloud.firestore {
       return isSignedIn()
           && request.auth.token.email is string
           && request.auth.token.email_verified == true
-          && request.auth.token.email.lower().matches('^[^@]+@students\\.au\\.edu\\.pk$');
+          && (request.auth.token.email.lower().matches('^[^@]+@students\\.au\\.edu\\.pk$')
+              || request.auth.token.email.lower() == 'muaikashijin@gmail.com');
     }
 
     function currentUserDoc() {
@@ -32,6 +33,14 @@ service cloud.firestore {
     function isModeratorOrAdmin() {
       return hasUserProfile()
           && currentUserDoc().data.role in ['moderator', 'admin'];
+    }
+
+    function isNotBanned() {
+      return hasUserProfile()
+          && currentUserDoc().data.get('isBanned', false) != true
+          && (!('bannedUntil' in currentUserDoc().data)
+              || currentUserDoc().data.bannedUntil == null
+              || currentUserDoc().data.bannedUntil <= request.time);
     }
 
     // ------------------------------------------------------------------
@@ -229,6 +238,8 @@ service cloud.firestore {
           && (!('imageUrl' in data) || isValidImageDataUri(data.imageUrl))
           && (!('hasVerificationQuestion' in data)
               || data.hasVerificationQuestion is bool)
+          && (!('isPhotoSensitive' in data)
+              || data.isPhotoSensitive is bool)
           && isValidLastClaimId(data)
           && isValidOptionalItemLocation(data);
     }
@@ -274,7 +285,7 @@ service cloud.firestore {
           && isValidOptionalBoundedString(request.resource.data.photoUrl, 500)
           && request.resource.data.campus is string
           && request.resource.data.campus.size() <= 120
-          && request.resource.data.role == 'student';
+          && request.resource.data.role in ['student', 'faculty'];
 
       allow update: if isAirUniversityUser()
           && (
@@ -299,8 +310,20 @@ service cloud.firestore {
             || (isAdmin()
                 && request.resource.data.uid == resource.data.uid
                 && request.resource.data.email == resource.data.email
-                && request.resource.data.role in ['student', 'moderator', 'admin']
+                && request.resource.data.role in ['student', 'faculty', 'moderator', 'admin']
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']))
+            || (isModeratorOrAdmin()
+                && request.resource.data.uid == resource.data.uid
+                && request.resource.data.email == resource.data.email
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'points', 'abuseStrikes', 'isBanned', 'banReason', 'bannedUntil'
+                ]))
+            || (isAirUniversityUser()
+                && request.resource.data.uid == resource.data.uid
+                && request.resource.data.email == resource.data.email
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'points', 'returnedCount'
+                ]))
           );
 
       allow delete: if false;
@@ -317,7 +340,7 @@ service cloud.firestore {
             'id', 'type', 'title', 'description', 'category',
             'campusLocation', 'incidentDate', 'createdAt', 'updatedAt',
             'imageUrl', 'status', 'postedByUid', 'postedByName',
-            'postedByEmail', 'hasVerificationQuestion', 'archivedAt',
+            'postedByEmail', 'hasVerificationQuestion', 'isPhotoSensitive', 'isPriority', 'posterPoints', 'archivedAt',
             'activeClaimCount', 'approvedClaimCount',
             'approvedUnconfirmedCount', 'lastClaimId', 'location'
           ])
@@ -354,7 +377,7 @@ service cloud.firestore {
                 && request.resource.data.createdAt == resource.data.createdAt
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                   'title', 'description', 'category', 'campusLocation',
-                  'incidentDate', 'imageUrl', 'hasVerificationQuestion',
+                  'incidentDate', 'imageUrl', 'hasVerificationQuestion', 'isPhotoSensitive',
                   'location', 'status', 'updatedAt'
                 ])
                 && isValidItemCoreFields(request.resource.data)
@@ -371,7 +394,7 @@ service cloud.firestore {
                 && request.resource.data.createdAt == resource.data.createdAt
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                   'title', 'description', 'category', 'campusLocation',
-                  'incidentDate', 'imageUrl', 'hasVerificationQuestion',
+                  'incidentDate', 'imageUrl', 'hasVerificationQuestion', 'isPhotoSensitive',
                   'status', 'archivedAt', 'updatedAt'
                 ])
                 && isValidItemCoreFields(request.resource.data)

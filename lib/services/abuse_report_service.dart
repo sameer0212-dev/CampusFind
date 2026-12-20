@@ -25,6 +25,70 @@ class AbuseReportService {
   CollectionReference<Map<String, dynamic>> get _reportsCollection =>
       _firestore.collection('abuse_reports');
 
+  CollectionReference<Map<String, dynamic>> get _usersCollection =>
+      _firestore.collection('users');
+
+  /// Issues a moderation strike (-25 points, +1 strike, 7-day auto-suspend at 3 strikes).
+  Future<void> issueStrike({
+    required String userId,
+    required String reason,
+  }) async {
+    final userRef = _usersCollection.doc(userId.trim());
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(userRef);
+      if (!snap.exists) return;
+      final data = snap.data() ?? <String, dynamic>{};
+      final currentPoints = (data['points'] as num?)?.toInt() ?? 0;
+      final currentStrikes = (data['abuseStrikes'] as num?)?.toInt() ?? 0;
+      final nextStrikes = currentStrikes + 1;
+      final updates = <String, dynamic>{
+        'points': (currentPoints - 25).clamp(0, 1000000),
+        'abuseStrikes': nextStrikes,
+      };
+      if (nextStrikes >= 3) {
+        updates['bannedUntil'] = Timestamp.fromDate(
+          DateTime.now().add(const Duration(days: 7)),
+        );
+        updates['banReason'] = reason.trim().isNotEmpty
+            ? reason.trim()
+            : 'Auto-suspended for 7 days after 3 abuse strikes.';
+      }
+      tx.update(userRef, updates);
+    });
+  }
+
+  /// Temporarily suspends a user for [duration].
+  Future<void> suspendUser({
+    required String userId,
+    required Duration duration,
+    required String reason,
+  }) async {
+    await _usersCollection.doc(userId.trim()).update(<String, dynamic>{
+      'bannedUntil': Timestamp.fromDate(DateTime.now().add(duration)),
+      'banReason': reason.trim(),
+    });
+  }
+
+  /// Permanently bans a user.
+  Future<void> banUser({
+    required String userId,
+    required String reason,
+  }) async {
+    await _usersCollection.doc(userId.trim()).update(<String, dynamic>{
+      'isBanned': true,
+      'banReason': reason.trim(),
+    });
+  }
+
+  /// Removes any active ban or suspension from a user.
+  Future<void> unbanUser({required String userId}) async {
+    await _usersCollection.doc(userId.trim()).update(<String, dynamic>{
+      'isBanned': false,
+      'banReason': null,
+      'bannedUntil': null,
+    });
+  }
+
   /// Submits a new abuse report with a deterministic ID preventing duplicate
   /// spam reports for the same target by the same user.
   Future<AbuseReport> submitReport(AbuseReport report) async {

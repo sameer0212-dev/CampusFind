@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
@@ -23,6 +24,7 @@ class ItemImageView extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
     this.fit = BoxFit.cover,
     this.compact = false,
+    this.blurSensitive = false,
   });
 
   final String? imageUrl;
@@ -32,6 +34,7 @@ class ItemImageView extends StatelessWidget {
   final BorderRadius borderRadius;
   final BoxFit fit;
   final bool compact;
+  final bool blurSensitive;
 
   @override
   Widget build(BuildContext context) {
@@ -48,16 +51,63 @@ class ItemImageView extends StatelessWidget {
     if (bytes == null) {
       return _buildCategoryFallback(context);
     }
+    final imageWidget = Image.memory(
+      bytes,
+      width: width,
+      height: height,
+      fit: fit,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => _buildCategoryFallback(context),
+    );
+
     return ClipRRect(
       borderRadius: borderRadius,
-      child: Image.memory(
-        bytes,
-        width: width,
-        height: height,
-        fit: fit,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => _buildCategoryFallback(context),
-      ),
+      child: blurSensitive
+          ? Stack(
+              fit: StackFit.passthrough,
+              children: <Widget>[
+                ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: imageWidget,
+                ),
+                Positioned.fill(
+                  child: Container(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    alignment: Alignment.center,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            color: Colors.white,
+                            size: 14,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Sensitive Info Hidden',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : imageWidget,
     );
   }
 

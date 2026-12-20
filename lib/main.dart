@@ -20,19 +20,36 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Activate App Check on mobile, or on web when a reCAPTCHA site key is passed.
+  // Activate App Check on mobile, and on web in debug mode (localhost debug token)
+  // or in release when RECAPTCHA_WEB_SITE_KEY is provided.
   try {
-    if (!kIsWeb || _recaptchaWebSiteKey.isNotEmpty) {
+    if (!kIsWeb || _recaptchaWebSiteKey.isNotEmpty || kDebugMode) {
+      final WebProvider? webProvider = kIsWeb
+          ? (_recaptchaWebSiteKey.isNotEmpty
+                ? ReCaptchaEnterpriseProvider(_recaptchaWebSiteKey)
+                : (kDebugMode
+                      ? ReCaptchaV3Provider(
+                          '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',
+                        )
+                      : null))
+          : null;
+
       await FirebaseAppCheck.instance.activate(
-        providerWeb: _recaptchaWebSiteKey.isNotEmpty
-            ? ReCaptchaEnterpriseProvider(_recaptchaWebSiteKey)
-            : null,
+        providerWeb: webProvider,
         providerAndroid: kDebugMode
             ? const AndroidDebugProvider()
             : const AndroidPlayIntegrityProvider(),
         providerApple: kDebugMode
             ? const AppleDebugProvider()
             : const AppleAppAttestWithDeviceCheckFallbackProvider(),
+      );
+      debugPrint(
+        '[main] App Check activated (kIsWeb=$kIsWeb, kDebugMode=$kDebugMode, '
+        'webProvider=${webProvider?.runtimeType}, hasRecaptchaKey=${_recaptchaWebSiteKey.isNotEmpty})',
+      );
+    } else {
+      debugPrint(
+        '[main] App Check skipped on web release (RECAPTCHA_WEB_SITE_KEY not set).',
       );
     }
   } catch (e, st) {

@@ -22,6 +22,11 @@ class RoleBadge extends StatelessWidget {
         colorScheme.onErrorContainer,
         Icons.admin_panel_settings_rounded,
       ),
+      UserRole.faculty => (
+        Colors.indigo.shade100,
+        Colors.indigo.shade900,
+        Icons.school_rounded,
+      ),
       UserRole.moderator => (
         colorScheme.tertiaryContainer,
         colorScheme.onTertiaryContainer,
@@ -187,7 +192,42 @@ class UserProfileCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                RoleBadge(role: user.role),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    RoleBadge(role: user.role),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.stars_rounded,
+                            size: 14,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${user.points} pts · ${user.returnedCount} returned',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSecondaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 16),

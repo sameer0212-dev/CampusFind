@@ -67,9 +67,16 @@ class AiMatchingService {
   GenerativeModel? _cachedModel;
 
   GenerativeModel _resolveModel() {
-    if (_modelOverride != null) return _modelOverride;
-    if (_cachedModel != null) return _cachedModel!;
+    if (_modelOverride != null) {
+      debugPrint('AI_TRACE: _resolveModel using _modelOverride');
+      return _modelOverride;
+    }
+    if (_cachedModel != null) {
+      debugPrint('AI_TRACE: _resolveModel using _cachedModel');
+      return _cachedModel!;
+    }
 
+    debugPrint('AI_TRACE: _resolveModel initializing FirebaseAI.googleAI() model=$defaultModelName');
     final ai = _firebaseAIOverride ?? FirebaseAI.googleAI();
     _cachedModel = ai.generativeModel(
       model: defaultModelName,
@@ -84,8 +91,10 @@ class AiMatchingService {
     try {
       final String? rawOutput;
       if (_generateTextOverride != null) {
+        debugPrint('AI_TRACE: _callGemini using _generateTextOverride');
         rawOutput = await _generateTextOverride(prompt).timeout(_requestTimeout);
       } else {
+        debugPrint('AI_TRACE: _callGemini calling model.generateContent');
         final model = _resolveModel();
         final response = await model
             .generateContent(<Content>[Content.text(prompt)])
@@ -94,14 +103,29 @@ class AiMatchingService {
       }
 
       if (rawOutput == null || rawOutput.trim().isEmpty) {
+        debugPrint('AI_TRACE: _callGemini got null/empty rawOutput');
         throw const AiServiceException();
       }
+      debugPrint('AI_TRACE: _callGemini returning ${rawOutput.length} chars');
       return rawOutput;
-    } on AiServiceException {
+    } on AiServiceException catch (e) {
+      debugPrint('AI_TRACE: _callGemini rethrowing AiServiceException: ${e.message}');
       rethrow;
     } catch (e, st) {
-      debugPrint('[AiMatchingService] Gemini request failed: $e\n$st');
+      _cachedModel = null;
+      debugPrint('AI_TRACE: _callGemini catch error=$e');
+      debugPrint('AI ERROR: $e\n$st');
       final lower = e.toString().toLowerCase();
+      if (lower.contains('app check') ||
+          lower.contains('appcheck') ||
+          lower.contains('token is invalid') ||
+          lower.contains('401')) {
+        throw AiServiceException(
+          kDebugMode
+              ? 'App Check token invalid in debug mode. Copy the debug token from Chrome DevTools console and register it in Firebase Console > App Check.'
+              : 'AI service verification failed. Please refresh and try again.',
+        );
+      }
       if (lower.contains('quota') ||
           lower.contains('rate') ||
           lower.contains('resource_exhausted') ||
@@ -151,7 +175,8 @@ $trimmed
     final dynamic decoded;
     try {
       decoded = jsonDecode(_stripCodeFences(rawOutput));
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('AI ERROR: $e\n$st');
       throw const AiServiceException();
     }
 
@@ -210,6 +235,7 @@ $trimmed
         .toList();
 
     if (filtered.isEmpty) {
+      debugPrint('AI_TRACE: findPotentialMatches filtered.isEmpty -> returning []');
       return const <AiItemMatch>[];
     }
 
@@ -250,7 +276,9 @@ Scoring guidelines:
     final dynamic decoded;
     try {
       decoded = jsonDecode(_stripCodeFences(rawOutput));
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('AI_TRACE: findPotentialMatches jsonDecode failed');
+      debugPrint('AI ERROR: $e\n$st');
       throw const AiServiceException();
     }
 
@@ -261,6 +289,7 @@ Scoring guidelines:
         decoded['matches'] is List<dynamic>) {
       rawList = decoded['matches'] as List<dynamic>;
     } else {
+      debugPrint('AI_TRACE: findPotentialMatches unexpected JSON shape: ${decoded.runtimeType}');
       throw const AiServiceException();
     }
 

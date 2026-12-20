@@ -120,7 +120,7 @@ class UserService {
           'email': normalizedEmail,
           'displayName': resolvedDisplayName,
           'photoUrl': resolvedPhotoUrl,
-          'role': UserRole.student.value,
+          'role': AppUser.inferRoleFromEmail(normalizedEmail).value,
           'campus': AppUser.defaultCampus,
           'createdAt': FieldValue.serverTimestamp(),
           'lastLoginAt': FieldValue.serverTimestamp(),
@@ -139,7 +139,7 @@ class UserService {
 
       // Preserve any existing role/createdAt/campus; only backfill if absent.
       if (existingData == null || existingData['role'] == null) {
-        updates['role'] = UserRole.student.value;
+        updates['role'] = AppUser.inferRoleFromEmail(normalizedEmail).value;
       }
       if (existingData == null || existingData['campus'] == null) {
         updates['campus'] = AppUser.defaultCampus;

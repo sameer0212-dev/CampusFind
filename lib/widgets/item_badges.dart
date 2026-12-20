@@ -193,6 +193,126 @@ String formatRelativeTimestamp(DateTime? dateTime, {DateTime? now}) {
   return formatShortDate(dateTime);
 }
 
+/// Badge shown on priority Lost items posted by faculty members.
+class PriorityBadge extends StatelessWidget {
+  const PriorityBadge({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 9,
+        vertical: compact ? 2 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade700,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.priority_high_rounded,
+            size: compact ? 11 : 13,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            'Priority',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 10 : 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Badge shown on posts by trusted campus helpers (`posterPoints >= 50`).
+class HelperBadge extends StatelessWidget {
+  const HelperBadge({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 9,
+        vertical: compact ? 2 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade700,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.verified_rounded,
+            size: compact ? 11 : 13,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            'Trusted Helper',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 10 : 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Badge shown for Faculty Member accounts.
+class FacultyBadge extends StatelessWidget {
+  const FacultyBadge({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 9,
+        vertical: compact ? 2 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.indigo.shade700,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.school_rounded,
+            size: compact ? 11 : 13,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            'Faculty',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 10 : 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Formats a [DateTime] as `YYYY-MM-DD`.
 String formatShortDate(DateTime dateTime) {
   final local = dateTime.toLocal();

@@ -6,9 +6,11 @@ import '../models/app_user.dart';
 import '../models/item_location.dart';
 import '../models/lost_found_item.dart';
 import '../services/ai_matching_service.dart';
+import '../services/ai_safety_service.dart';
 import '../services/item_service.dart';
 import '../services/location_service.dart';
 import '../theme/theme_decorations.dart';
+import '../utils/privacy_validator.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/item_image_view.dart';
 import '../widgets/item_location_widgets.dart';
@@ -59,11 +61,17 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   int? _compressedKilobytes;
   bool _clearedExistingImage = false;
   bool _isCompressingImage = false;
+  bool _isCheckingPhoto = false;
+  bool _isPhotoSensitive = false;
+  String? _photoPrivacyWarning;
+  Uint8List? _selectedImageBytes;
   bool _isSubmitting = false;
   bool _isAiFilling = false;
   String? _submitError;
   ItemLocation? _selectedLocationPin;
   bool _didChangeLocationPin = false;
+
+  late final AiSafetyService _aiSafetyService = AiSafetyService();
 
   late final ItemService _resolvedItemService =
       widget.itemService ?? ItemService();
@@ -93,6 +101,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         _compressedDataUri = existing.imageUrl;
         _compressedKilobytes = (existing.imageUrl!.length / 1024).ceil();
       }
+      _isPhotoSensitive = existing.isPhotoSensitive;
       _verificationQuestionController.text =
           widget.initialVerificationQuestion ?? '';
       _verificationAnswerController.text =
@@ -169,12 +178,29 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
       }
       setState(() {
         _selectedImageFile = file;
+        _selectedImageBytes = bytes;
         _compressedDataUri = dataUri;
         _compressedKilobytes = kb;
         _clearedExistingImage = false;
         _isCompressingImage = false;
+        _isPhotoSensitive = false;
+        _photoPrivacyWarning = null;
         _submitError = null;
       });
+      if (_selectedType == LostFoundItem.typeFound) {
+        if (mounted) setState(() => _isCheckingPhoto = true);
+        final privacy = await _aiSafetyService.checkFoundItemPhoto(
+          bytes,
+          category: _selectedCategory,
+        );
+        if (!mounted) return;
+        setState(() {
+          _isCheckingPhoto = false;
+          if (privacy.hasSensitiveInfo || privacy.forceBlur) {
+            _photoPrivacyWarning = privacy.reason;
+          }
+        });
+      }
     } on FormatException catch (e) {
       if (!mounted) return;
       setState(() => _isCompressingImage = false);
@@ -199,7 +225,11 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   void _clearImage() {
     setState(() {
       _selectedImageFile = null;
+      _selectedImageBytes = null;
       _compressedDataUri = null;
+      _compressedKilobytes = null;
+      _isPhotoSensitive = false;
+      _photoPrivacyWarning = null;
       _compressedKilobytes = null;
       _clearedExistingImage = true;
     });
@@ -311,6 +341,48 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         ? _verificationAnswerController.text.trim()
         : '';
 
+    if (_selectedType == LostFoundItem.typeFound) {
+      final violations = PrivacyValidator.findViolations(
+        '${_titleController.text}\n${_descriptionController.text}',
+      );
+      if (violations.isNotEmpty) {
+        setState(() {
+          _isSubmitting = false;
+          _submitError =
+              'Privacy block: ${violations.join(' ')} Please remove sensitive details before posting.';
+        });
+        return;
+      }
+
+      if (privateQuestion.isNotEmpty || _descriptionController.text.trim().isNotEmpty) {
+        final quality = await _aiSafetyService.checkVerificationQuality(
+          category: _selectedCategory ?? 'Other',
+          description: _descriptionController.text.trim(),
+          verificationQuestion: privateQuestion,
+          imageBytes: _selectedImageBytes,
+        );
+        if (!mounted) return;
+        if (quality.hasSensitiveText) {
+          setState(() {
+            _isSubmitting = false;
+            _submitError = quality.textReason.isNotEmpty
+                ? 'Privacy block: ${quality.textReason}'
+                : 'Privacy block: Remove sensitive personal/financial info from the description.';
+          });
+          return;
+        }
+        if (quality.isSpoilable && privateQuestion.isNotEmpty) {
+          setState(() {
+            _isSubmitting = false;
+            _submitError = quality.suggestion.isNotEmpty
+                ? 'Weak verification question: ${quality.suggestion}'
+                : 'Your verification question can be answered from the photo or description. Please make it harder to guess.';
+          });
+          return;
+        }
+      }
+    }
+
     try {
       if (_isEditing) {
         final existing = widget.existingItem!;
@@ -322,6 +394,11 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
           incidentDate: _incidentDate,
           imageUrl: _compressedDataUri,
           clearImageUrl: _clearedExistingImage || _compressedDataUri == null,
+          isPhotoSensitive:
+              _selectedType == LostFoundItem.typeFound && _isPhotoSensitive,
+          isPriority: widget.currentUser.role.isFaculty &&
+              _selectedType == LostFoundItem.typeLost,
+          posterPoints: widget.currentUser.points,
           location: _selectedLocationPin,
           clearLocation: _selectedLocationPin == null,
         );
@@ -351,6 +428,11 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         campusLocation: _selectedLocation!,
         incidentDate: _incidentDate,
         imageUrl: _compressedDataUri,
+        isPhotoSensitive:
+            _selectedType == LostFoundItem.typeFound && _isPhotoSensitive,
+        isPriority: widget.currentUser.role.isFaculty &&
+            _selectedType == LostFoundItem.typeLost,
+        posterPoints: widget.currentUser.points,
         status: LostFoundItem.statusOpen,
         postedByUid: widget.currentUser.uid,
         postedByName: widget.currentUser.displayName.isNotEmpty
@@ -395,6 +477,19 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
             'Failed to save report. Please check your connection and try again.';
       });
     }
+  }
+
+  String _verificationHintForCategory(String? category) {
+    return switch (category) {
+      'ID Cards & Documents' =>
+        'e.g., Last 4 digits of CNIC or date of birth?',
+      'Wallets & Bags' =>
+        'e.g., Name one card or item inside that isn\'t visible.',
+      'Electronics' =>
+        'e.g., Lockscreen wallpaper or last 4 characters of serial number?',
+      'Keys' => 'e.g., Keychain charm or exact number of keys?',
+      _ => 'e.g., Describe a hidden mark or detail only the owner knows.',
+    };
   }
 
   @override
@@ -790,11 +885,12 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                                 controller: _verificationQuestionController,
                                 enabled: !_isSubmitting,
                                 maxLength: 250,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   labelText: 'Question for Claimant',
-                                  hintText:
-                                      'e.g. What is the lock-screen wallpaper on this phone?',
-                                  border: OutlineInputBorder(),
+                                  hintText: _verificationHintForCategory(
+                                    _selectedCategory,
+                                  ),
+                                  border: const OutlineInputBorder(),
                                 ),
                                 validator: (value) {
                                   final trimmed = value?.trim() ?? '';
@@ -849,8 +945,9 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                                   height: 190,
                                   width: double.infinity,
                                   borderRadius: BorderRadius.circular(14),
+                                  blurSensitive: _isPhotoSensitive,
                                 ),
-                                if (_isCompressingImage)
+                                if (_isCompressingImage || _isCheckingPhoto)
                                   Positioned.fill(
                                     child: Container(
                                       decoration: BoxDecoration(
@@ -907,6 +1004,88 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                                   ),
                               ],
                             ),
+                            if (_photoPrivacyWarning != null &&
+                                _selectedType == LostFoundItem.typeFound &&
+                                _compressedDataUri != null) ...<Widget>[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.errorContainer
+                                      .withValues(alpha: 0.7),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: colorScheme.error
+                                        .withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Row(
+                                      children: <Widget>[
+                                        Icon(
+                                          Icons.privacy_tip_outlined,
+                                          size: 18,
+                                          color: colorScheme.onErrorContainer,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _isPhotoSensitive
+                                                ? 'Photo will be blurred on the public feed.'
+                                                : 'Sensitive info detected: $_photoPrivacyWarning',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                              color:
+                                                  colorScheme.onErrorContainer,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: <Widget>[
+                                        if (!_isPhotoSensitive)
+                                          FilledButton.tonalIcon(
+                                            onPressed: _isSubmitting
+                                                ? null
+                                                : () => setState(
+                                                      () => _isPhotoSensitive =
+                                                          true,
+                                                    ),
+                                            icon: const Icon(
+                                              Icons.blur_on_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text(
+                                              'Blur Photo on Feed',
+                                            ),
+                                          ),
+                                        OutlinedButton.icon(
+                                          onPressed: _isSubmitting
+                                              ? null
+                                              : _clearImage,
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text(
+                                            'Retake / Remove Photo',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             Wrap(
                               spacing: 10,

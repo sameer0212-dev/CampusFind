@@ -75,7 +75,29 @@ class ItemService {
     query = query.orderBy('createdAt', descending: true);
 
     return query.snapshots().map((snapshot) {
-      return snapshot.docs.map(LostFoundItem.fromFirestore).toList();
+      final items = snapshot.docs.map(LostFoundItem.fromFirestore).toList();
+      sortItemsForFeed(items);
+      return items;
+    });
+  }
+
+  /// Sorts items so `isPriority` items come first, then Lost items with
+  /// `posterPoints >= 50` tier, then `createdAt` descending.
+  static void sortItemsForFeed(List<LostFoundItem> items) {
+    items.sort((a, b) {
+      if (a.isPriority != b.isPriority) {
+        return a.isPriority ? -1 : 1;
+      }
+      if (a.isLost && b.isLost) {
+        final aHelper = a.posterPoints >= 50;
+        final bHelper = b.posterPoints >= 50;
+        if (aHelper != bHelper) {
+          return aHelper ? -1 : 1;
+        }
+      }
+      final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bTime.compareTo(aTime);
     });
   }
 
@@ -121,6 +143,7 @@ class ItemService {
         .map(LostFoundItem.fromFirestore)
         .where((item) => includeArchived || !item.isArchived)
         .toList();
+    sortItemsForFeed(items);
 
     return ItemPageResult(
       items: items,

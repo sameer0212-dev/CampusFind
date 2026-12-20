@@ -20,6 +20,9 @@ class LostFoundItem {
     required this.postedByName,
     required this.postedByEmail,
     this.hasVerificationQuestion = false,
+    this.isPhotoSensitive = false,
+    this.isPriority = false,
+    this.posterPoints = 0,
     this.archivedAt,
     this.activeClaimCount = 0,
     this.approvedClaimCount = 0,
@@ -103,6 +106,9 @@ class LostFoundItem {
   final String postedByName;
   final String postedByEmail;
   final bool hasVerificationQuestion;
+  final bool isPhotoSensitive;
+  final bool isPriority;
+  final int posterPoints;
   final DateTime? archivedAt;
   final int activeClaimCount;
   final int approvedClaimCount;
@@ -188,6 +194,9 @@ class LostFoundItem {
           .trim()
           .toLowerCase(),
       hasVerificationQuestion: data['hasVerificationQuestion'] == true,
+      isPhotoSensitive: data['isPhotoSensitive'] == true,
+      isPriority: data['isPriority'] == true,
+      posterPoints: (data['posterPoints'] as num?)?.toInt() ?? 0,
       archivedAt: _parseTimestamp(data['archivedAt']),
       activeClaimCount: _parseNonNegativeInt(data['activeClaimCount']),
       approvedClaimCount: _parseNonNegativeInt(data['approvedClaimCount']),
@@ -225,6 +234,9 @@ class LostFoundItem {
       'postedByName': postedByName.trim(),
       'postedByEmail': postedByEmail.trim().toLowerCase(),
       'hasVerificationQuestion': hasVerificationQuestion,
+      'isPhotoSensitive': isPhotoSensitive,
+      'isPriority': isPriority,
+      'posterPoints': posterPoints,
       'archivedAt': archivedAt != null ? Timestamp.fromDate(archivedAt!) : null,
       'activeClaimCount': activeClaimCount,
       'approvedClaimCount': approvedClaimCount,
@@ -257,6 +269,9 @@ class LostFoundItem {
     String? postedByName,
     String? postedByEmail,
     bool? hasVerificationQuestion,
+    bool? isPhotoSensitive,
+    bool? isPriority,
+    int? posterPoints,
     DateTime? archivedAt,
     bool clearArchivedAt = false,
     int? activeClaimCount,
@@ -284,6 +299,9 @@ class LostFoundItem {
       postedByEmail: postedByEmail ?? this.postedByEmail,
       hasVerificationQuestion:
           hasVerificationQuestion ?? this.hasVerificationQuestion,
+      isPhotoSensitive: isPhotoSensitive ?? this.isPhotoSensitive,
+      isPriority: isPriority ?? this.isPriority,
+      posterPoints: posterPoints ?? this.posterPoints,
       archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
       activeClaimCount: activeClaimCount ?? this.activeClaimCount,
       approvedClaimCount: approvedClaimCount ?? this.approvedClaimCount,

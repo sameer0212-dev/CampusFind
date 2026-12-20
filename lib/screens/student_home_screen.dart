@@ -1226,11 +1226,23 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                       height: 132,
                       width: double.infinity,
                       borderRadius: BorderRadius.zero,
+                      blurSensitive: item.isPhotoSensitive,
                     ),
                     Positioned(
                       top: 10,
                       left: 10,
-                      child: ItemTypeBadge(type: item.type),
+                      right: 92,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          ItemTypeBadge(type: item.type),
+                          if (item.isPriority)
+                            const PriorityBadge(compact: true),
+                          if (item.posterPoints >= 50)
+                            const HelperBadge(compact: true),
+                        ],
+                      ),
                     ),
                     Positioned(
                       top: 10,

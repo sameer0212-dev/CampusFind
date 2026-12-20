@@ -98,13 +98,31 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                   icon: const Icon(Icons.arrow_back_rounded),
                 )
               : null,
-          title: Text(_item.isLost ? 'Lost Item' : 'Found Item'),
+          title: Text(
+            _item.isLost ? 'Lost Item' : 'Found Item',
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+          ),
           actions: <Widget>[
             if (!_isPoster)
-              IconButton(
-                onPressed: _reportItemAbuse,
-                tooltip: 'Report Abuse',
-                icon: const Icon(Icons.flag_outlined),
+              PopupMenuButton<String>(
+                tooltip: 'Item options',
+                onSelected: (value) {
+                  if (value == 'report') {
+                    _reportItemAbuse();
+                  }
+                },
+                itemBuilder: (context) => const <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(
+                    value: 'report',
+                    child: ListTile(
+                      leading: Icon(Icons.flag_outlined),
+                      title: Text('Report Abuse'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                    ),
+                  ),
+                ],
               ),
           ],
         ),
@@ -300,6 +318,7 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
       return;
     }
 
+    debugPrint('AI_TRACE: _findMatches started for item=${_item.id}');
     setState(() {
       _isFindingMatches = true;
       _matchesError = null;
@@ -309,11 +328,13 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
       final candidates = await _itemService
           .fetchMatchCandidates(targetItem: _item)
           .timeout(const Duration(seconds: 12));
+      debugPrint('AI_TRACE: fetchMatchCandidates returned ${candidates.length}');
 
       final matches = await _aiService.findPotentialMatches(
         targetItem: _item,
         candidates: candidates,
       );
+      debugPrint('AI_TRACE: findPotentialMatches returned ${matches.length}');
 
       if (!mounted) {
         return;
@@ -324,7 +345,8 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
         _hasSearchedMatches = true;
         _isFindingMatches = false;
       });
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('AI_TRACE: _findMatches caught error=$e\n$st');
       if (!mounted) {
         return;
       }
@@ -643,7 +665,8 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('AI_TRACE: _findMatches caught error=$e\n$st');
       if (!mounted) {
         return;
       }
@@ -714,13 +737,33 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
                 border: Border.all(color: tokens.subtleBorder),
                 boxShadow: tokens.elevatedShadow,
               ),
-              child: ItemImageView(
-                imageUrl: _item.imageUrl,
-                category: _item.category,
-                height: widget.embedded ? 240 : 290,
-                width: double.infinity,
-                borderRadius: BorderRadius.circular(tokens.cardRadius + 3),
-              ),
+              child: _item.isPhotoSensitive && !_canManage
+                  ? StreamBuilder<List<ItemClaim>>(
+                      stream: _claimsStream,
+                      builder: (context, snapshot) {
+                        final hasApproved =
+                            (snapshot.data ?? const <ItemClaim>[])
+                                .any((c) => c.isApproved);
+                        return ItemImageView(
+                          imageUrl: _item.imageUrl,
+                          category: _item.category,
+                          height: widget.embedded ? 240 : 290,
+                          width: double.infinity,
+                          borderRadius:
+                              BorderRadius.circular(tokens.cardRadius + 3),
+                          blurSensitive: !hasApproved,
+                        );
+                      },
+                    )
+                  : ItemImageView(
+                      imageUrl: _item.imageUrl,
+                      category: _item.category,
+                      height: widget.embedded ? 240 : 290,
+                      width: double.infinity,
+                      borderRadius:
+                          BorderRadius.circular(tokens.cardRadius + 3),
+                      blurSensitive: false,
+                    ),
             ),
             Positioned(
               top: 12,
@@ -731,6 +774,8 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
                 children: <Widget>[
                   ItemTypeBadge(type: _item.type),
                   ItemStatusBadge(status: _item.status),
+                  if (_item.isPriority) const PriorityBadge(),
+                  if (_item.posterPoints >= 50) const HelperBadge(),
                 ],
               ),
             ),
@@ -1613,7 +1658,8 @@ class _ClaimSubmissionSheetState extends State<_ClaimSubmissionSheet> {
         return;
       }
       Navigator.of(context).pop(true);
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('AI_TRACE: _findMatches caught error=$e\n$st');
       if (!mounted) {
         return;
       }
