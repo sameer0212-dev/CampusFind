@@ -25,6 +25,7 @@ class ItemImageView extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.compact = false,
     this.blurSensitive = false,
+    this.blurLabel = 'Sensitive Info Hidden',
   });
 
   final String? imageUrl;
@@ -35,6 +36,7 @@ class ItemImageView extends StatelessWidget {
   final BoxFit fit;
   final bool compact;
   final bool blurSensitive;
+  final String blurLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -83,18 +85,18 @@ class ItemImageView extends StatelessWidget {
                         color: Colors.black.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Icon(
+                          const Icon(
                             Icons.lock_outline_rounded,
                             color: Colors.white,
                             size: 14,
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Text(
-                            'Sensitive Info Hidden',
-                            style: TextStyle(
+                            blurLabel,
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,

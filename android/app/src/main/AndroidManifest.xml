@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Required for OpenStreetMap tile fetching and Firebase in release builds. -->
+    <!-- Required for Google Maps tile fetching and Firebase in release builds. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Foreground-only location permissions requested when the user taps
          "Use My Current Location". No background location tracking is used. -->
@@ -36,6 +36,9 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyD4rtKxJQzBDEfLUHkqpFPQNGaXe8wVdgw" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

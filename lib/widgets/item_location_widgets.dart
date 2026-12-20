@@ -1,41 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../models/item_location.dart';
 import '../services/location_service.dart';
 
-/// Standard OpenStreetMap raster tile server.
-///
-/// Follows OSM tile usage policy with a valid app `userAgentPackageName` and
-/// visible `© OpenStreetMap contributors` attribution. For high-traffic
-/// production deployments, swap this URL to a dedicated OSM tile provider.
-const String osmTileUrlTemplate =
-    'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-/// Valid application package identifier sent in the tile request User-Agent.
-const String osmUserAgentPackageName = 'com.example.campusfind';
-
-/// Copyright / attribution page required by OpenStreetMap's tile usage policy.
-final Uri osmCopyrightUri = Uri.https('www.openstreetmap.org', '/copyright');
-
-Future<void> _openOsmAttribution() async {
-  try {
-    await launchUrl(osmCopyrightUri, mode: LaunchMode.externalApplication);
-  } catch (e) {
-    debugPrint('[ItemLocationWidgets] Failed to open OSM attribution: $e');
-  }
-}
-
-/// Opens the interactive CampusFind OpenStreetMap location picker and returns
+/// Opens the interactive CampusFind Google Maps location picker and returns
 /// the confirmed [ItemLocation], or `null` if cancelled.
 Future<ItemLocation?> showLocationPickerScreen(
   BuildContext context, {
   ItemLocation? initialLocation,
   String? defaultLabel,
   LocationService? locationService,
-  TileProvider? tileProvider,
 }) {
   return Navigator.of(context).push<ItemLocation>(
     MaterialPageRoute<ItemLocation>(
@@ -44,28 +21,38 @@ Future<ItemLocation?> showLocationPickerScreen(
         initialLocation: initialLocation,
         defaultLabel: defaultLabel,
         locationService: locationService,
-        tileProvider: tileProvider,
       ),
     ),
   );
 }
 
-/// Interactive OpenStreetMap picker powered by `flutter_map` supporting both
-/// **Use My Current Location** (`geolocator`) and **manual tap-to-pin**
-/// selection.
+class _CampusPreset {
+  const _CampusPreset(this.label, this.latitude, this.longitude);
+  final String label;
+  final double latitude;
+  final double longitude;
+}
+
+const List<_CampusPreset> _campusPresets = <_CampusPreset>[
+  _CampusPreset('AU Main Campus', ItemLocation.defaultLatitude, ItemLocation.defaultLongitude),
+  _CampusPreset('Library', 33.7146, 73.0252),
+  _CampusPreset('C-Block', 33.7138, 73.0241),
+  _CampusPreset('Upper Cafe', 33.7149, 73.0238),
+];
+
+/// Interactive Google Maps picker supporting **Use My Current Location**
+/// (`geolocator`), **manual tap-to-pin** selection, and **campus presets**.
 class LocationPickerScreen extends StatefulWidget {
   const LocationPickerScreen({
     super.key,
     this.initialLocation,
     this.defaultLabel,
     this.locationService,
-    this.tileProvider,
   });
 
   final ItemLocation? initialLocation;
   final String? defaultLabel;
   final LocationService? locationService;
-  final TileProvider? tileProvider;
 
   @override
   State<LocationPickerScreen> createState() => _LocationPickerScreenState();
@@ -75,7 +62,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   late final LocationService _locationService =
       widget.locationService ?? LocationService();
 
-  final MapController _mapController = MapController();
+  GoogleMapController? _mapController;
   late final TextEditingController _labelController;
 
   late LatLng _selectedLatLng;
@@ -106,7 +93,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _mapController?.dispose();
     _labelController.dispose();
     super.dispose();
   }
@@ -115,29 +102,36 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     LatLng target, {
     bool moveCamera = false,
     double? zoom,
+    String? presetLabel,
   }) {
     final targetZoom = zoom ?? _currentZoom;
     setState(() {
       _selectedLatLng = target;
       _currentZoom = targetZoom;
       _errorMessage = null;
-    });
-    if (moveCamera) {
-      try {
-        _mapController.move(target, targetZoom);
-      } catch (_) {
-        // MapController may not yet be attached on initial frames or in tests.
+      if (presetLabel != null && _labelController.text.trim().isEmpty) {
+        _labelController.text = presetLabel;
       }
+    });
+    if (moveCamera && _mapController != null) {
+      unawaited(
+        _mapController!.animateCamera(
+          CameraUpdate.newCameraPosition(
+            CameraPosition(target: target, zoom: targetZoom),
+          ),
+        ),
+      );
     }
   }
 
   void _zoomBy(double delta) {
-    final nextZoom = (_currentZoom + delta).clamp(3.0, 19.0);
+    final nextZoom = (_currentZoom + delta).clamp(3.0, 20.0);
     setState(() => _currentZoom = nextZoom);
-    try {
-      _mapController.move(_mapController.camera.center, nextZoom);
-    } catch (_) {
-      // Safe fallback if controller is not yet attached.
+    final controller = _mapController;
+    if (controller != null) {
+      unawaited(
+        controller.animateCamera(CameraUpdate.zoomTo(nextZoom)),
+      );
     }
   }
 
@@ -172,7 +166,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       setState(() {
         _isLocating = false;
         _errorMessage =
-            'Unable to access GPS right now. You can still tap the map to select a location manually.';
+            'Unable to access GPS right now. Tap the map or pick a campus preset below.';
       });
     }
   }
@@ -205,6 +199,33 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     );
   }
 
+  Set<Marker> _buildMarkers() {
+    final markers = <Marker>{
+      Marker(
+        markerId: const MarkerId('selected_location_marker'),
+        position: _selectedLatLng,
+        infoWindow: InfoWindow(
+          title: _labelController.text.trim().isNotEmpty
+              ? _labelController.text.trim()
+              : 'Pinned Location',
+        ),
+      ),
+    };
+    if (_currentGpsLatLng != null) {
+      markers.add(
+        Marker(
+          markerId: const MarkerId('current_location_marker'),
+          position: _currentGpsLatLng!,
+          icon: BitmapDescriptor.defaultMarkerWithHue(
+            BitmapDescriptor.hueAzure,
+          ),
+          infoWindow: const InfoWindow(title: 'Your Current Location'),
+        ),
+      );
+    }
+    return markers;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -234,56 +255,23 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             Expanded(
               child: Stack(
                 children: <Widget>[
-                  FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: _selectedLatLng,
-                      initialZoom: _currentZoom,
-                      minZoom: 3,
-                      maxZoom: 19,
-                      onTap: (_, point) => _updateSelection(point),
-                      onPositionChanged: (camera, _) {
-                        _currentZoom = camera.zoom;
-                      },
+                  GoogleMap(
+                    initialCameraPosition: CameraPosition(
+                      target: _selectedLatLng,
+                      zoom: _currentZoom,
                     ),
-                    children: <Widget>[
-                      TileLayer(
-                        urlTemplate: osmTileUrlTemplate,
-                        userAgentPackageName: osmUserAgentPackageName,
-                        maxNativeZoom: 19,
-                        maxZoom: 19,
-                        tileProvider: widget.tileProvider,
-                      ),
-                      MarkerLayer(
-                        markers: <Marker>[
-                          if (_currentGpsLatLng != null)
-                            Marker(
-                              key: const ValueKey<String>(
-                                'current_location_marker',
-                              ),
-                              point: _currentGpsLatLng!,
-                              width: 24,
-                              height: 24,
-                              alignment: Alignment.center,
-                              child: const _CurrentLocationDot(),
-                            ),
-                          Marker(
-                            key: const ValueKey<String>(
-                              'selected_location_marker',
-                            ),
-                            point: _selectedLatLng,
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.topCenter,
-                            child: const _LocationPinMarker(),
-                          ),
-                        ],
-                      ),
-                      SimpleAttributionLayer.singleLink(
-                        text: '© OpenStreetMap contributors',
-                        onTap: _openOsmAttribution,
-                      ),
-                    ],
+                    onMapCreated: (controller) {
+                      _mapController = controller;
+                    },
+                    onTap: (point) => _updateSelection(point),
+                    onCameraMove: (position) {
+                      _currentZoom = position.zoom;
+                    },
+                    markers: _buildMarkers(),
+                    myLocationEnabled: false,
+                    myLocationButtonEnabled: false,
+                    zoomControlsEnabled: false,
+                    mapToolbarEnabled: false,
                   ),
                   Positioned(
                     top: 12,
@@ -313,7 +301,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                   ),
                   Positioned(
                     right: 12,
-                    bottom: 36,
+                    bottom: 20,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
@@ -386,6 +374,26 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                           ),
                         ),
                       ],
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _campusPresets.map((preset) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8, bottom: 8),
+                              child: ActionChip(
+                                avatar: const Icon(Icons.location_on_outlined, size: 16),
+                                label: Text(preset.label),
+                                onPressed: () => _updateSelection(
+                                  LatLng(preset.latitude, preset.longitude),
+                                  moveCamera: true,
+                                  zoom: 17.0,
+                                  presetLabel: preset.label,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
                       TextField(
                         controller: _labelController,
                         maxLength: ItemLocation.maxLabelLength,
@@ -436,7 +444,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   }
 }
 
-/// Read-only OpenStreetMap preview card shown on `ItemDetailScreen` when a
+/// Read-only Google Maps preview card shown on `ItemDetailScreen` when a
 /// report has saved coordinates. Never displays the viewer's current location.
 class ItemLocationPreviewCard extends StatefulWidget {
   const ItemLocationPreviewCard({
@@ -444,13 +452,11 @@ class ItemLocationPreviewCard extends StatefulWidget {
     required this.location,
     this.itemTitle,
     this.locationService,
-    this.tileProvider,
   });
 
   final ItemLocation location;
   final String? itemTitle;
   final LocationService? locationService;
-  final TileProvider? tileProvider;
 
   @override
   State<ItemLocationPreviewCard> createState() =>
@@ -535,41 +541,28 @@ class _ItemLocationPreviewCardState extends State<ItemLocationPreviewCard> {
           SizedBox(
             height: 200,
             width: double.infinity,
-            child: FlutterMap(
-              options: MapOptions(
-                initialCenter: target,
-                initialZoom: 17,
-                minZoom: 3,
-                maxZoom: 19,
-                interactionOptions: const InteractionOptions(
-                  flags: InteractiveFlag.none,
-                ),
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: target,
+                zoom: 17,
               ),
-              children: <Widget>[
-                TileLayer(
-                  urlTemplate: osmTileUrlTemplate,
-                  userAgentPackageName: osmUserAgentPackageName,
-                  maxNativeZoom: 19,
-                  maxZoom: 19,
-                  tileProvider: widget.tileProvider,
+              markers: <Marker>{
+                Marker(
+                  markerId: const MarkerId('item_location_marker'),
+                  position: target,
+                  infoWindow: InfoWindow(
+                    title: widget.itemTitle ?? location.displayLabel,
+                  ),
                 ),
-                MarkerLayer(
-                  markers: <Marker>[
-                    Marker(
-                      key: const ValueKey<String>('item_location_marker'),
-                      point: target,
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.topCenter,
-                      child: const _LocationPinMarker(),
-                    ),
-                  ],
-                ),
-                SimpleAttributionLayer.singleLink(
-                  text: '© OpenStreetMap contributors',
-                  onTap: _openOsmAttribution,
-                ),
-              ],
+              },
+              scrollGesturesEnabled: false,
+              zoomGesturesEnabled: false,
+              rotateGesturesEnabled: false,
+              tiltGesturesEnabled: false,
+              zoomControlsEnabled: false,
+              myLocationEnabled: false,
+              myLocationButtonEnabled: false,
+              mapToolbarEnabled: false,
             ),
           ),
           Padding(
@@ -605,48 +598,6 @@ class _ItemLocationPreviewCardState extends State<ItemLocationPreviewCard> {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LocationPinMarker extends StatelessWidget {
-  const _LocationPinMarker();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Icon(
-      Icons.location_on_rounded,
-      size: 42,
-      color: Color(0xFFDC2626),
-      shadows: <Shadow>[
-        Shadow(
-          color: Color(0x55000000),
-          blurRadius: 6,
-          offset: Offset(0, 2),
-        ),
-      ],
-    );
-  }
-}
-
-class _CurrentLocationDot extends StatelessWidget {
-  const _CurrentLocationDot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF2563EB),
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 3),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x44000000),
-            blurRadius: 6,
-            offset: Offset(0, 2),
           ),
         ],
       ),

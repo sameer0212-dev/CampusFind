@@ -413,7 +413,7 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
   }
 
   Future<void> _openEditItem() async {
-    if (_isMutating || !_isPoster || _item.isArchived) return;
+    if (_isMutating || !_canManage || _item.isArchived) return;
 
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -737,7 +737,7 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
                 border: Border.all(color: tokens.subtleBorder),
                 boxShadow: tokens.elevatedShadow,
               ),
-              child: _item.isPhotoSensitive && !_canManage
+              child: (_item.isFound || _item.isPhotoSensitive) && !_canManage
                   ? StreamBuilder<List<ItemClaim>>(
                       stream: _claimsStream,
                       builder: (context, snapshot) {
@@ -752,6 +752,9 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
                           borderRadius:
                               BorderRadius.circular(tokens.cardRadius + 3),
                           blurSensitive: !hasApproved,
+                          blurLabel: _item.isPhotoSensitive
+                              ? 'Sensitive Info Hidden'
+                              : 'Hidden Until Verified',
                         );
                       },
                     )
@@ -1027,7 +1030,7 @@ class _ItemDetailPanelState extends State<ItemDetailPanel> {
             spacing: 10,
             runSpacing: 10,
             children: <Widget>[
-              if (_isPoster && !_item.isArchived)
+              if (_canManage && !_item.isArchived)
                 OutlinedButton.icon(
                   onPressed: _isMutating ? null : _openEditItem,
                   icon: const Icon(Icons.edit_outlined),

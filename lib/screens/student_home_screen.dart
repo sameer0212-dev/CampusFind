@@ -1226,7 +1226,10 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                       height: 132,
                       width: double.infinity,
                       borderRadius: BorderRadius.zero,
-                      blurSensitive: item.isPhotoSensitive,
+                      blurSensitive: item.isFound || item.isPhotoSensitive,
+                      blurLabel: item.isPhotoSensitive
+                          ? 'Sensitive Info Hidden'
+                          : 'Hidden Until Verified',
                     ),
                     Positioned(
                       top: 10,

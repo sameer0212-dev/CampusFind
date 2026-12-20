@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:campusfind/models/app_user.dart';
 import 'package:campusfind/models/item_location.dart';
 import 'package:campusfind/models/lost_found_item.dart';
@@ -11,23 +8,13 @@ import 'package:campusfind/services/location_service.dart';
 import 'package:campusfind/widgets/item_location_widgets.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// 1x1 transparent PNG so widget tests render [FlutterMap] completely offline.
-final Uint8List _transparentPng = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-);
-
-class _OfflineTestTileProvider extends TileProvider {
-  @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
-    return MemoryImage(_transparentPng);
-  }
-}
+// GoogleMap widget tests use GoogleMap widget assertions.
 
 class _CapturingItemService extends Fake implements ItemService {
   LostFoundItem? lastCreated;
@@ -252,7 +239,6 @@ void main() {
                     context,
                     defaultLabel: 'Library',
                     locationService: service,
-                    tileProvider: _OfflineTestTileProvider(),
                   );
                 },
                 child: const Text('Open Picker'),
@@ -265,29 +251,25 @@ void main() {
       await tester.tap(find.text('Open Picker'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(FlutterMap), findsOneWidget);
-      final tileLayer = tester.widget<TileLayer>(find.byType(TileLayer));
-      expect(tileLayer.urlTemplate, osmTileUrlTemplate);
+      expect(find.byType(GoogleMap), findsOneWidget);
+      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
       expect(
-        tileLayer.tileProvider.headers['User-Agent'],
-        'flutter_map ($osmUserAgentPackageName)',
-      );
-      expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('selected_location_marker')),
-        findsOneWidget,
+        map.markers.any((m) => m.markerId.value == 'selected_location_marker'),
+        isTrue,
       );
       expect(
-        find.byKey(const ValueKey<String>('current_location_marker')),
-        findsNothing,
+        map.markers.any((m) => m.markerId.value == 'current_location_marker'),
+        isFalse,
       );
 
       await tester.tap(find.text('Use My Current Location'));
       await tester.pumpAndSettle();
 
+      final updatedMap = tester.widget<GoogleMap>(find.byType(GoogleMap));
       expect(
-        find.byKey(const ValueKey<String>('current_location_marker')),
-        findsOneWidget,
+        updatedMap.markers
+            .any((m) => m.markerId.value == 'current_location_marker'),
+        isTrue,
       );
       expect(find.textContaining('33.71550, 73.02660'), findsOneWidget);
 
@@ -300,7 +282,7 @@ void main() {
       expect(picked!.label, 'Library');
     });
 
-    testWidgets('LocationPickerScreen supports tapping the map to move the selected pin and updating the label', (
+    testWidgets('LocationPickerScreen supports selecting a campus preset and updating the label', (
       WidgetTester tester,
     ) async {
       ItemLocation? picked;
@@ -311,10 +293,7 @@ void main() {
             builder: (context) => Scaffold(
               body: ElevatedButton(
                 onPressed: () async {
-                  picked = await showLocationPickerScreen(
-                    context,
-                    tileProvider: _OfflineTestTileProvider(),
-                  );
+                  picked = await showLocationPickerScreen(context);
                 },
                 child: const Text('Open Picker'),
               ),
@@ -326,12 +305,8 @@ void main() {
       await tester.tap(find.text('Open Picker'));
       await tester.pumpAndSettle();
 
-      final mapFinder = find.byType(FlutterMap);
-      final topLeft = tester.getTopLeft(mapFinder);
-      // Tap offset away from center so coordinates definitely move from default.
-      await tester.tapAt(topLeft + const Offset(120, 120));
-      // Allow flutter_map's double-tap disambiguation timer to fire onTap.
-      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(GoogleMap), findsOneWidget);
+      await tester.tap(find.text('C-Block'));
       await tester.pumpAndSettle();
 
       await tester.enterText(
@@ -362,7 +337,6 @@ void main() {
         MaterialApp(
           home: LocationPickerScreen(
             locationService: deniedService,
-            tileProvider: _OfflineTestTileProvider(),
           ),
         ),
       );
@@ -429,10 +403,10 @@ void main() {
       );
       expect(find.text('Pinned Map Location'), findsNothing);
       expect(find.text('Open in Google Maps'), findsNothing);
-      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.byType(GoogleMap), findsNothing);
     });
 
-    testWidgets('ItemLocationPreviewCard renders OSM FlutterMap, marker, attribution, and external Google Maps buttons', (
+    testWidgets('ItemLocationPreviewCard renders GoogleMap, marker, and external Google Maps buttons', (
       WidgetTester tester,
     ) async {
       Uri? openedUri;
@@ -450,7 +424,6 @@ void main() {
               location: sampleLocation,
               itemTitle: itemWithLocation.title,
               locationService: fakeLocationService,
-              tileProvider: _OfflineTestTileProvider(),
             ),
           ),
         ),
@@ -459,12 +432,12 @@ void main() {
       expect(find.text('Pinned Map Location'), findsOneWidget);
       expect(find.text('Air University Library'), findsOneWidget);
       expect(find.text('33.71420, 73.02510'), findsOneWidget);
-      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.byType(GoogleMap), findsOneWidget);
+      final previewMap = tester.widget<GoogleMap>(find.byType(GoogleMap));
       expect(
-        find.byKey(const ValueKey<String>('item_location_marker')),
-        findsOneWidget,
+        previewMap.markers.any((m) => m.markerId.value == 'item_location_marker'),
+        isTrue,
       );
-      expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
 
       await tester.tap(find.text('Open in Google Maps'));
       await tester.pumpAndSettle();
