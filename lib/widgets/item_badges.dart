@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/item_claim.dart';
 import '../models/lost_found_item.dart';
+import '../theme/campus_theme_tokens.dart';
 
 /// Displays a high-contrast `LOST` or `FOUND` pill badge.
 class ItemTypeBadge extends StatelessWidget {
@@ -11,9 +12,10 @@ class ItemTypeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = CampusThemeTokens.of(context);
     final bool isLost = type == LostFoundItem.typeLost;
-    final Color bg = isLost ? const Color(0xFFFBE9E7) : const Color(0xFFE0F2F1);
-    final Color fg = isLost ? const Color(0xFFC62828) : const Color(0xFF00695C);
+    final Color bg = isLost ? tokens.lostBg : tokens.foundBg;
+    final Color fg = isLost ? tokens.lostFg : tokens.foundFg;
     final IconData icon = isLost
         ? Icons.search_off_rounded
         : Icons.where_to_vote_rounded;
@@ -23,7 +25,7 @@ class ItemTypeBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withValues(alpha: 0.25)),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -44,7 +46,7 @@ class ItemTypeBadge extends StatelessWidget {
   }
 }
 
-/// Displays the current lifecycle status (`Open`, `Claimed`, `Resolved`).
+/// Displays the current lifecycle status (`Open`, `Claimed`, `Resolved`, `Archived`).
 class ItemStatusBadge extends StatelessWidget {
   const ItemStatusBadge({super.key, required this.status});
 
@@ -52,27 +54,27 @@ class ItemStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = CampusThemeTokens.of(context);
     final (String label, Color bg, Color fg) = switch (status) {
       LostFoundItem.statusResolved => (
         'Resolved',
-        const Color(0xFFE8F5E9),
-        const Color(0xFF2E7D32),
+        tokens.resolvedBg,
+        tokens.resolvedFg,
       ),
       LostFoundItem.statusClaimed => (
         'Claimed',
-        const Color(0xFFFFF8E1),
-        const Color(0xFFEF6C00),
+        tokens.claimedBg,
+        tokens.claimedFg,
       ),
       LostFoundItem.statusArchived => (
         'Archived',
-        colorScheme.surfaceContainerHigh,
-        colorScheme.onSurfaceVariant,
+        tokens.archivedBg,
+        tokens.archivedFg,
       ),
       _ => (
         'Open',
-        colorScheme.primaryContainer,
-        colorScheme.onPrimaryContainer,
+        tokens.openBg,
+        tokens.openFg,
       ),
     };
 
@@ -81,7 +83,7 @@ class ItemStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withValues(alpha: 0.25)),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
       child: Text(
         label,
@@ -94,7 +96,7 @@ class ItemStatusBadge extends StatelessWidget {
   }
 }
 
-/// Displays the verification status of an [ItemClaim] (`Pending Review`, `Approved`, `Rejected`).
+/// Displays the verification status of an [ItemClaim].
 class ClaimStatusBadge extends StatelessWidget {
   const ClaimStatusBadge({super.key, required this.status});
 
@@ -102,29 +104,30 @@ class ClaimStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = CampusThemeTokens.of(context);
     final (String label, Color bg, Color fg, IconData icon) = switch (status) {
       ItemClaim.statusApproved => (
         'Approved',
-        const Color(0xFFE8F5E9),
-        const Color(0xFF2E7D32),
+        tokens.approvedBg,
+        tokens.approvedFg,
         Icons.verified_rounded,
       ),
       ItemClaim.statusRejected => (
         'Rejected',
-        const Color(0xFFFFEBEE),
-        const Color(0xFFC62828),
+        tokens.rejectedBg,
+        tokens.rejectedFg,
         Icons.cancel_outlined,
       ),
       ItemClaim.statusWithdrawn => (
         'Withdrawn',
-        const Color(0xFFECEFF1),
-        const Color(0xFF455A64),
+        tokens.withdrawnBg,
+        tokens.withdrawnFg,
         Icons.undo_rounded,
       ),
       _ => (
         'Pending Review',
-        const Color(0xFFFFF8E1),
-        const Color(0xFFEF6C00),
+        tokens.pendingBg,
+        tokens.pendingFg,
         Icons.hourglass_top_rounded,
       ),
     };
@@ -134,7 +137,7 @@ class ClaimStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withValues(alpha: 0.25)),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -227,29 +230,61 @@ class EmptyStateView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
+
+    final emptyAsset = tokens.assets.effectiveEmptyStateAsset;
 
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+          constraints: const BoxConstraints(maxWidth: 400),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer.withValues(alpha: 0.55),
-                  shape: BoxShape.circle,
+              if (emptyAsset != null)
+                Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: tokens.subtleBorder,
+                      width: 1.4,
+                    ),
+                    boxShadow: tokens.elevatedShadow,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    emptyAsset,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      decoration: BoxDecoration(
+                        gradient: tokens.aiSurfaceGradient,
+                      ),
+                      child: Icon(icon, size: 42, color: colorScheme.primary),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    gradient: tokens.aiSurfaceGradient,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: tokens.subtleBorder,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Icon(icon, size: 38, color: colorScheme.primary),
                 ),
-                child: Icon(icon, size: 38, color: colorScheme.primary),
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text(
                 title,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -258,14 +293,16 @@ class EmptyStateView extends StatelessWidget {
                 message,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
+                  height: 1.45,
                 ),
                 textAlign: TextAlign.center,
               ),
               if (actionLabel != null && onAction != null) ...<Widget>[
-                const SizedBox(height: 16),
-                FilledButton.tonal(
+                const SizedBox(height: 18),
+                FilledButton.icon(
                   onPressed: onAction,
-                  child: Text(actionLabel!),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: Text(actionLabel!),
                 ),
               ],
             ],

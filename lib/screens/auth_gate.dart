@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import 'role_home_widgets.dart';
 import 'sign_in_screen.dart';
 import 'staff_dashboard_screen.dart';
@@ -155,18 +157,28 @@ class _LoadingScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = CampusThemeTokens.of(context);
+    final loadingArt = tokens.assets.effectiveLoadingAsset;
+
     return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              message,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
+      body: ThemedBackdrop(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (loadingArt != null)
+                const CampusFindLogo(size: 72)
+              else
+                const CampusFindLogo(size: 52),
+              const SizedBox(height: 18),
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
         ),
       ),
     );

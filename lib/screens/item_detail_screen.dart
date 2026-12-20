@@ -10,6 +10,8 @@ import '../services/ai_matching_service.dart';
 import '../services/claim_service.dart';
 import '../services/item_service.dart';
 import '../services/location_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/claim_review_widgets.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/item_image_view.dart';
@@ -42,12 +44,135 @@ class ItemDetailScreen extends StatefulWidget {
 
 class _ItemDetailScreenState extends State<ItemDetailScreen> {
   late LostFoundItem _item;
+  bool _didModifyItem = false;
+
+  bool get _isPoster => _item.postedByUid == widget.currentUser.uid;
+
+  Future<void> _reportItemAbuse() async {
+    final submitted = await showReportAbuseDialog(
+      context,
+      currentUser: widget.currentUser,
+      targetType: AbuseReport.targetItem,
+      targetId: _item.id,
+      targetTitle: _item.title,
+    );
+    if (submitted == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Report submitted. Campus moderators will review it.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _item = widget.item;
+  }
+
+  @override
+  void didUpdateWidget(covariant ItemDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id || oldWidget.item != widget.item) {
+      _item = widget.item;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.of(context).pop(_didModifyItem);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: Navigator.of(context).canPop()
+              ? IconButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_didModifyItem),
+                  tooltip: 'Back',
+                  icon: const Icon(Icons.arrow_back_rounded),
+                )
+              : null,
+          title: Text(_item.isLost ? 'Lost Item' : 'Found Item'),
+          actions: <Widget>[
+            if (!_isPoster)
+              IconButton(
+                onPressed: _reportItemAbuse,
+                tooltip: 'Report Abuse',
+                icon: const Icon(Icons.flag_outlined),
+              ),
+          ],
+        ),
+        body: ThemedBackdrop(
+          intensity: 0.75,
+          child: SafeArea(
+            child: ItemDetailPanel(
+              item: _item,
+              currentUser: widget.currentUser,
+              itemService: widget.itemService,
+              claimService: widget.claimService,
+              aiMatchingService: widget.aiMatchingService,
+              locationService: widget.locationService,
+              embedded: false,
+              onItemModified: (updated) {
+                setState(() {
+                  _item = updated;
+                  _didModifyItem = true;
+                });
+              },
+              onItemClosedAfterChange: () {
+                Navigator.of(context).pop(true);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable item detail panel used both inside [ItemDetailScreen] and as the
+/// desktop right-hand master-detail panel in `StudentHomeScreen`.
+class ItemDetailPanel extends StatefulWidget {
+  const ItemDetailPanel({
+    super.key,
+    required this.item,
+    required this.currentUser,
+    this.itemService,
+    this.claimService,
+    this.aiMatchingService,
+    this.locationService,
+    this.embedded = false,
+    this.onItemModified,
+    this.onItemClosedAfterChange,
+  });
+
+  final LostFoundItem item;
+  final AppUser currentUser;
+  final ItemService? itemService;
+  final ClaimService? claimService;
+  final AiMatchingService? aiMatchingService;
+  final LocationService? locationService;
+  final bool embedded;
+  final ValueChanged<LostFoundItem>? onItemModified;
+  final VoidCallback? onItemClosedAfterChange;
+
+  @override
+  State<ItemDetailPanel> createState() => _ItemDetailPanelState();
+}
+
+class _ItemDetailPanelState extends State<ItemDetailPanel> {
+  late LostFoundItem _item;
   bool _isMutating = false;
   bool _isFindingMatches = false;
   bool _hasSearchedMatches = false;
   String? _matchesError;
   List<AiItemMatch> _aiMatches = const <AiItemMatch>[];
-  bool _didModifyItem = false;
   String? _privateQuestion;
   String? _privateAnswer;
 
@@ -77,10 +202,11 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     if (!_canManage || !_item.hasVerificationQuestion) return;
     if (widget.itemService == null && Firebase.apps.isEmpty) return;
 
+    final itemId = _item.id;
     try {
-      final q = await _itemService.getVerificationQuestion(_item.id);
-      final a = await _itemService.getVerificationAnswer(_item.id);
-      if (!mounted) return;
+      final q = await _itemService.getVerificationQuestion(itemId);
+      final a = await _itemService.getVerificationAnswer(itemId);
+      if (!mounted || _item.id != itemId) return;
       setState(() {
         _privateQuestion = q;
         _privateAnswer = a;
@@ -91,10 +217,20 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
   }
 
   @override
-  void didUpdateWidget(covariant ItemDetailScreen oldWidget) {
+  void didUpdateWidget(covariant ItemDetailPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item != widget.item) {
+    final switchedItem = oldWidget.item.id != widget.item.id;
+    if (switchedItem || oldWidget.item != widget.item) {
       _item = widget.item;
+    }
+    if (switchedItem) {
+      _isMutating = false;
+      _isFindingMatches = false;
+      _hasSearchedMatches = false;
+      _matchesError = null;
+      _aiMatches = const <AiItemMatch>[];
+      _privateQuestion = null;
+      _privateAnswer = null;
     }
     if (oldWidget.itemService != widget.itemService) {
       _resolvedItemService = widget.itemService;
@@ -103,10 +239,13 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       _resolvedAiService = widget.aiMatchingService;
     }
     if (oldWidget.claimService != widget.claimService ||
-        oldWidget.item.id != widget.item.id ||
+        switchedItem ||
         oldWidget.currentUser.uid != widget.currentUser.uid ||
         oldWidget.currentUser.role != widget.currentUser.role) {
       _initClaimStream();
+      if (switchedItem) {
+        _loadPrivateVerificationForManager();
+      }
     }
   }
 
@@ -232,9 +371,9 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       }
       setState(() {
         _item = _item.copyWith(status: LostFoundItem.statusResolved);
-        _didModifyItem = true;
         _isMutating = false;
       });
+      widget.onItemModified?.call(_item);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Item marked as resolved.')),
       );
@@ -266,9 +405,8 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       ),
     );
     if (updated == true && mounted) {
-      _didModifyItem = true;
-      // Pop back to refresh list with updated values cleanly.
-      Navigator.of(context).pop(true);
+      widget.onItemModified?.call(_item);
+      widget.onItemClosedAfterChange?.call();
     }
   }
 
@@ -432,7 +570,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Post deleted.')),
       );
-      Navigator.of(context).pop(true);
+      widget.onItemClosedAfterChange?.call();
     } catch (_) {
       if (!mounted) {
         return;
@@ -487,13 +625,14 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       setState(() {
         if (isApprove) {
           _item = _item.copyWith(status: LostFoundItem.statusResolved);
-          _didModifyItem = true;
         } else if (pendingCount <= 1 && !_item.isResolved) {
           _item = _item.copyWith(status: LostFoundItem.statusOpen);
-          _didModifyItem = true;
         }
         _isMutating = false;
       });
+      if (isApprove || (pendingCount <= 1 && !_item.isResolved)) {
+        widget.onItemModified?.call(_item);
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -548,8 +687,8 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       if (_item.isOpen) {
         setState(() {
           _item = _item.copyWith(status: LostFoundItem.statusClaimed);
-          _didModifyItem = true;
         });
+        widget.onItemModified?.call(_item);
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Claim request submitted for review.')),
@@ -561,312 +700,367 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          Navigator.of(context).pop(_didModifyItem);
-        }
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_item.isLost ? 'Lost Item' : 'Found Item'),
-          actions: <Widget>[
-            if (!_isPoster)
-              IconButton(
-                onPressed: _reportItemAbuse,
-                tooltip: 'Report Abuse',
-                icon: const Icon(Icons.flag_outlined),
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Image centerpiece with subtle overlay badges
+        Stack(
+          children: <Widget>[
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(tokens.cardRadius + 4),
+                border: Border.all(color: tokens.subtleBorder),
+                boxShadow: tokens.elevatedShadow,
               ),
-          ],
-        ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: ItemImageView(
+                imageUrl: _item.imageUrl,
+                category: _item.category,
+                height: widget.embedded ? 240 : 290,
+                width: double.infinity,
+                borderRadius: BorderRadius.circular(tokens.cardRadius + 3),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              left: 12,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: <Widget>[
-                  ItemImageView(
-                    imageUrl: _item.imageUrl,
-                    category: _item.category,
-                    height: 280,
-                    width: double.infinity,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      ItemTypeBadge(type: _item.type),
-                      ItemStatusBadge(status: _item.status),
-                      Chip(
-                        avatar: Icon(
-                          iconForItemCategory(_item.category),
-                          size: 16,
-                        ),
-                        label: Text(_item.category),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    _item.title,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Card(
-                    elevation: 0,
-                    color: colorScheme.surfaceContainerLow,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: <Widget>[
-                          _DetailRow(
-                            icon: Icons.location_on_outlined,
-                            label: 'Campus Location',
-                            value: _item.campusLocation,
-                          ),
-                          const SizedBox(height: 10),
-                          _DetailRow(
-                            icon: Icons.event_rounded,
-                            label: _item.isLost ? 'Date Lost' : 'Date Found',
-                            value: formatDateTime(_item.incidentDate),
-                          ),
-                          const SizedBox(height: 10),
-                          _DetailRow(
-                            icon: Icons.schedule_rounded,
-                            label: 'Posted',
-                            value: formatRelativeTimestamp(_item.createdAt),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_item.location != null && _item.location!.isValid) ...<Widget>[
-                    ItemLocationPreviewCard(
-                      location: _item.location!,
-                      itemTitle: _item.title,
-                      locationService: widget.locationService,
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  Text(
-                    'Description',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _item.description,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.45),
-                  ),
-                  const SizedBox(height: 20),
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: <Widget>[
-                          CircleAvatar(
-                            backgroundColor: colorScheme.primaryContainer,
-                            child: Text(
-                              _item.postedByName.isNotEmpty
-                                  ? _item.postedByName[0].toUpperCase()
-                                  : 'A',
-                              style: TextStyle(
-                                color: colorScheme.onPrimaryContainer,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  _item.postedByName.isNotEmpty
-                                      ? _item.postedByName
-                                      : 'Air University Student',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _item.postedByEmail,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _copyEmail,
-                            tooltip: 'Copy email',
-                            icon: const Icon(Icons.copy_rounded),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  _AiMatchesSection(
-                    targetItem: _item,
-                    isSearching: _isFindingMatches,
-                    hasSearched: _hasSearchedMatches,
-                    errorMessage: _matchesError,
-                    matches: _aiMatches,
-                    onFindMatches: _findAiMatches,
-                    onOpenItem: _openMatchedItem,
-                  ),
-                  const SizedBox(height: 24),
-                  if (_canManage) ...<Widget>[
-                    if (_privateQuestion != null) ...<Widget>[
-                      Card(
-                        elevation: 0,
-                        color: colorScheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: colorScheme.outlineVariant),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Row(
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.lock_outline_rounded,
-                                    size: 16,
-                                    color: colorScheme.primary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Private Verification Question',
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          color: colorScheme.primary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _privateQuestion!,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (_privateAnswer != null) ...<Widget>[
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Expected answer (private): $_privateAnswer',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: <Widget>[
-                        if (_isPoster && !_item.isArchived)
-                          OutlinedButton.icon(
-                            onPressed: _isMutating ? null : _openEditItem,
-                            icon: const Icon(Icons.edit_outlined),
-                            label: const Text('Edit Post'),
-                          ),
-                        if (!_item.isResolved &&
-                            !_item.isArchived &&
-                            _item.activeClaimCount == 0)
-                          FilledButton.icon(
-                            onPressed: _isMutating ? null : _markAsResolved,
-                            icon: _isMutating
-                                ? SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: colorScheme.onPrimary,
-                                    ),
-                                  )
-                                : const Icon(Icons.check_circle_outline),
-                            label: const Text('Mark as Resolved'),
-                          ),
-                        if (_isStaff || _item.canOwnerDelete)
-                          OutlinedButton.icon(
-                            onPressed: _isMutating ? null : _confirmAndDelete,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: colorScheme.error,
-                              side: BorderSide(color: colorScheme.error),
-                            ),
-                            icon: const Icon(Icons.delete_outline_rounded),
-                            label: const Text('Delete Post'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    _IncomingClaimsSection(
-                      claimsStream: _claimsStream,
-                      isBusy: _isMutating,
-                      expectedVerificationAnswer: _privateAnswer,
-                      onApprove: (claim, pendingCount) => _handleClaimReview(
-                        claim,
-                        isApprove: true,
-                        pendingCount: pendingCount,
-                      ),
-                      onReject: (claim, pendingCount) => _handleClaimReview(
-                        claim,
-                        isApprove: false,
-                        pendingCount: pendingCount,
-                      ),
-                      onConfirmHandover: _confirmHandover,
-                      onReportAbuse: _reportClaimAbuse,
-                    ),
-                  ] else
-                    _StudentClaimSection(
-                      item: _item,
-                      claimsStream: _claimsStream,
-                      claimService: _resolvedClaimService,
-                      onOpenClaimSheet: _showClaimRequestSheet,
-                      onWithdrawClaim: _withdrawClaim,
-                    ),
+                  ItemTypeBadge(type: _item.type),
+                  ItemStatusBadge(status: _item.status),
                 ],
               ),
             ),
+            if (widget.embedded && !_isPoster)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Material(
+                  color: colorScheme.surface.withValues(alpha: 0.88),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    onPressed: _reportItemAbuse,
+                    tooltip: 'Report Abuse',
+                    icon: const Icon(Icons.flag_outlined, size: 19),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Chip(
+              avatar: Icon(
+                iconForItemCategory(_item.category),
+                size: 16,
+                color: colorScheme.primary,
+              ),
+              label: Text(_item.category),
+              visualDensity: VisualDensity.compact,
+            ),
+            if (widget.embedded)
+              Text(
+                'Posted ${formatRelativeTimestamp(_item.createdAt)}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _item.title,
+          style: (widget.embedded
+                  ? theme.textTheme.titleLarge
+                  : theme.textTheme.headlineSmall)
+              ?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.subtleBorder),
+          ),
+          child: Column(
+            children: <Widget>[
+              _DetailRow(
+                icon: Icons.location_on_outlined,
+                label: 'Campus Location',
+                value: _item.campusLocation,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Divider(height: 1, color: tokens.subtleBorder),
+              ),
+              _DetailRow(
+                icon: Icons.event_rounded,
+                label: _item.isLost ? 'Date Lost' : 'Date Found',
+                value: formatDateTime(_item.incidentDate),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Divider(height: 1, color: tokens.subtleBorder),
+              ),
+              _DetailRow(
+                icon: Icons.schedule_rounded,
+                label: 'Posted',
+                value: formatRelativeTimestamp(_item.createdAt),
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 16),
+        if (_item.location != null && _item.location!.isValid) ...<Widget>[
+          ItemLocationPreviewCard(
+            location: _item.location!,
+            itemTitle: _item.title,
+            locationService: widget.locationService,
+          ),
+          const SizedBox(height: 16),
+        ],
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.subtleBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Description',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _item.description,
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.subtleBorder),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: tokens.brandGradient,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  _item.postedByName.isNotEmpty
+                      ? _item.postedByName[0].toUpperCase()
+                      : 'A',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      _item.postedByName.isNotEmpty
+                          ? _item.postedByName
+                          : 'Air University Student',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _item.postedByEmail,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _copyEmail,
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('Copy Contact'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        _AiMatchesSection(
+          targetItem: _item,
+          isSearching: _isFindingMatches,
+          hasSearched: _hasSearchedMatches,
+          errorMessage: _matchesError,
+          matches: _aiMatches,
+          onFindMatches: _findAiMatches,
+          onOpenItem: _openMatchedItem,
+        ),
+        const SizedBox(height: 20),
+        if (_canManage) ...<Widget>[
+          if (_privateQuestion != null) ...<Widget>[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.subtleBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Private Verification Question',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _privateQuestion!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (_privateAnswer != null) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Expected answer (private): $_privateAnswer',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: <Widget>[
+              if (_isPoster && !_item.isArchived)
+                OutlinedButton.icon(
+                  onPressed: _isMutating ? null : _openEditItem,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit Post'),
+                ),
+              if (!_item.isResolved &&
+                  !_item.isArchived &&
+                  _item.activeClaimCount == 0)
+                FilledButton.icon(
+                  onPressed: _isMutating ? null : _markAsResolved,
+                  icon: _isMutating
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colorScheme.onPrimary,
+                          ),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: const Text('Mark as Resolved'),
+                ),
+              if (_isStaff || _item.canOwnerDelete)
+                OutlinedButton.icon(
+                  onPressed: _isMutating ? null : _confirmAndDelete,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colorScheme.error,
+                    side: BorderSide(color: colorScheme.error),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Delete Post'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          _IncomingClaimsSection(
+            claimsStream: _claimsStream,
+            isBusy: _isMutating,
+            expectedVerificationAnswer: _privateAnswer,
+            onApprove: (claim, pendingCount) => _handleClaimReview(
+              claim,
+              isApprove: true,
+              pendingCount: pendingCount,
+            ),
+            onReject: (claim, pendingCount) => _handleClaimReview(
+              claim,
+              isApprove: false,
+              pendingCount: pendingCount,
+            ),
+            onConfirmHandover: _confirmHandover,
+            onReportAbuse: _reportClaimAbuse,
+          ),
+        ] else
+          _StudentClaimSection(
+            item: _item,
+            claimsStream: _claimsStream,
+            claimService: _resolvedClaimService,
+            onOpenClaimSheet: _showClaimRequestSheet,
+            onWithdrawClaim: _withdrawClaim,
+          ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
+        child: content,
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 48),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: content,
+        ),
       ),
-    ),
     );
   }
 }
@@ -1139,7 +1333,7 @@ class _ExistingClaimStatusCardState extends State<_ExistingClaimStatusCard> {
                 Text(
                   'Physical handover confirmed. Thank you for using CampusFind!',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF2E7D32),
+                    color: CampusThemeTokens.of(context).resolvedFg,
                     fontWeight: FontWeight.w700,
                   ),
                 )
@@ -1147,7 +1341,7 @@ class _ExistingClaimStatusCardState extends State<_ExistingClaimStatusCard> {
                 Text(
                   'Your claim was approved. Coordinate pickup at Air University using the poster email above.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF2E7D32),
+                    color: CampusThemeTokens.of(context).resolvedFg,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1157,10 +1351,12 @@ class _ExistingClaimStatusCardState extends State<_ExistingClaimStatusCard> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: colorScheme.surface,
+                      color: colorScheme.surfaceContainerLowest,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: const Color(0xFF2E7D32).withValues(alpha: 0.4),
+                        color: CampusThemeTokens.of(context)
+                            .resolvedFg
+                            .withValues(alpha: 0.45),
                       ),
                     ),
                     child: Column(
@@ -1168,7 +1364,7 @@ class _ExistingClaimStatusCardState extends State<_ExistingClaimStatusCard> {
                         Text(
                           'Handover Verification Code',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: const Color(0xFF2E7D32),
+                            color: CampusThemeTokens.of(context).resolvedFg,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1708,45 +1904,122 @@ class _AiMatchesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
     final oppositeLabel = targetItem.isLost ? 'found' : 'lost';
 
-    return Card(
-      elevation: 0,
-      color: colorScheme.primaryContainer.withValues(alpha: 0.24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: colorScheme.secondary.withValues(alpha: 0.22),
-        ),
+    final aiArtwork = tokens.assets.effectiveAiPanelArtwork;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: tokens.aiSurfaceGradient,
+        borderRadius: BorderRadius.circular(tokens.cardRadius + 2),
+        border: Border.all(color: tokens.aiBorderColor, width: 1.3),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: tokens.accentGlow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 20,
-                  color: colorScheme.primary,
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: <Widget>[
+          if (aiArtwork != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Image.asset(
+                  aiArtwork,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'AI Smart Matches',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+              ),
+            ),
+          if (aiArtwork != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[
+                        colorScheme.surfaceContainerLow.withValues(
+                          alpha: (tokens.assets.aiOverlayOpacity + 0.08).clamp(
+                            0.0,
+                            0.98,
+                          ),
+                        ),
+                        colorScheme.surfaceContainerLow.withValues(
+                          alpha: tokens.assets.aiOverlayOpacity.clamp(
+                            0.0,
+                            0.95,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                FilledButton.tonalIcon(
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: tokens.brandGradient,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'AI Smart Matches',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Powered by Gemini AI',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tokens.aiAccentColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.icon(
                   onPressed: isSearching ? null : onFindMatches,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
                   icon: isSearching
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                      ? SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colorScheme.onPrimary,
+                          ),
                         )
                       : const Icon(Icons.manage_search_rounded, size: 18),
                   label: Text(
@@ -1762,9 +2035,9 @@ class _AiMatchesSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: colorScheme.surface,
+                  color: colorScheme.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colorScheme.outlineVariant),
+                  border: Border.all(color: tokens.subtleBorder),
                 ),
                 child: Row(
                   children: <Widget>[
@@ -1786,11 +2059,12 @@ class _AiMatchesSection extends StatelessWidget {
                 ),
               ),
             ] else if (!hasSearched && errorMessage == null) ...<Widget>[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 'Scan $oppositeLabel reports for possible matches using Gemini AI.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
+                  height: 1.4,
                 ),
               ),
             ],
@@ -1799,7 +2073,7 @@ class _AiMatchesSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: colorScheme.errorContainer.withValues(alpha: 0.4),
+                  color: colorScheme.errorContainer.withValues(alpha: 0.7),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
@@ -1814,9 +2088,9 @@ class _AiMatchesSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: colorScheme.surface,
+                  color: colorScheme.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colorScheme.outlineVariant),
+                  border: Border.all(color: tokens.subtleBorder),
                 ),
                 child: Row(
                   children: <Widget>[
@@ -1841,11 +2115,14 @@ class _AiMatchesSection extends StatelessWidget {
               const SizedBox(height: 12),
               ...matches.map((match) {
                 final matchedItem = match.item;
-                final badgeColor = _confidenceColor(match.confidenceScore);
+                final badgeColor = _confidenceColor(
+                  match.confidenceScore,
+                  tokens,
+                );
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Material(
-                    color: colorScheme.surface,
+                    color: colorScheme.surfaceContainerLowest,
                     borderRadius: BorderRadius.circular(12),
                     child: InkWell(
                       onTap: matchedItem == null
@@ -1856,7 +2133,7 @@ class _AiMatchesSection extends StatelessWidget {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: colorScheme.outlineVariant),
+                          border: Border.all(color: tokens.subtleBorder),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1869,10 +2146,10 @@ class _AiMatchesSection extends StatelessWidget {
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: badgeColor.withValues(alpha: 0.14),
+                                    color: badgeColor.withValues(alpha: 0.16),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: badgeColor.withValues(alpha: 0.3),
+                                      color: badgeColor.withValues(alpha: 0.35),
                                     ),
                                   ),
                                   child: Text(
@@ -1957,16 +2234,18 @@ class _AiMatchesSection extends StatelessWidget {
           ],
         ),
       ),
+        ],
+      ),
     );
   }
 
-  static Color _confidenceColor(int score) {
+  static Color _confidenceColor(int score, CampusThemeTokens tokens) {
     if (score >= 75) {
-      return const Color(0xFF2E7D32);
+      return tokens.confidenceHigh;
     }
     if (score >= 45) {
-      return const Color(0xFFEF6C00);
+      return tokens.confidenceMedium;
     }
-    return const Color(0xFF546E7A);
+    return tokens.confidenceLow;
   }
 }

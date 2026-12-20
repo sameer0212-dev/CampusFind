@@ -7,8 +7,11 @@ import '../models/lost_found_item.dart';
 import '../services/auth_service.dart';
 import '../services/claim_service.dart';
 import '../services/item_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/item_image_view.dart';
+import '../widgets/theme_switcher_button.dart';
 import 'item_detail_screen.dart';
 import 'my_activity_screen.dart';
 import 'report_item_screen.dart';
@@ -81,6 +84,7 @@ class StudentHomeScreen extends StatefulWidget {
 
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _feedScrollController = ScrollController();
 
   ItemService? _resolvedItemService;
   ClaimService? _resolvedClaimService;
@@ -278,6 +282,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _feedScrollController.dispose();
     super.dispose();
   }
 
@@ -319,6 +324,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
   }
 
+  Future<void> _openMyActivity() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => MyActivityScreen(
+          currentUser: widget.user,
+          itemService: _resolvedItemService,
+          claimService: _resolvedClaimService,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openItemDetail(LostFoundItem item) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -335,23 +352,336 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
   }
 
-  Future<void> _openMyActivity() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => MyActivityScreen(
-          currentUser: widget.user,
-          itemService: _resolvedItemService,
-          claimService: _resolvedClaimService,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isWide = MediaQuery.sizeOf(context).width >= 600;
+    final tokens = CampusThemeTokens.of(context);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 600;
+
+    final allItems = _loadedItems;
+    final openLostCount = allItems
+        .where((item) => item.isLost && item.isOpen)
+        .length;
+    final openFoundCount = allItems
+        .where((item) => item.isFound && item.isOpen)
+        .length;
+    final resolvedCount = allItems.where((item) => item.isResolved).length;
+
+    final filtered = StudentHomeScreen.filterItems(
+      allItems,
+      typeFilter: _selectedType,
+      categoryFilter: _selectedCategory,
+      locationFilter: _selectedLocation,
+      openOnly: _openOnly,
+      searchQuery: _searchQuery,
+    );
+
+    Widget buildHeaderControls({required bool compact}) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(16, compact ? 10 : 16, 16, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            ThemeHeroSurface(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 14 : 20,
+                vertical: compact ? 14 : 18,
+              ),
+              borderRadius: BorderRadius.circular(tokens.cardRadius + 2),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.16),
+              ),
+              boxShadow: tokens.elevatedShadow,
+              child: Row(
+                children: <Widget>[
+                  CampusFindLogo(size: compact ? 42 : 52),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Find what matters.',
+                          style: (compact
+                                  ? theme.textTheme.titleLarge
+                                  : theme.textTheme.headlineSmall)
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.4,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Your campus community\'s lost and found hub.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isWide) ...<Widget>[
+                    const SizedBox(width: 12),
+                    FilledButton.icon(
+                      onPressed: _openReportItem,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Report Item'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              showSelectedIcon: isWide,
+              segments: <ButtonSegment<String>>[
+                ButtonSegment<String>(
+                  value: 'all',
+                  label: const Text('All'),
+                  icon: isWide ? const Icon(Icons.dynamic_feed_rounded) : null,
+                ),
+                ButtonSegment<String>(
+                  value: LostFoundItem.typeLost,
+                  label: const Text('Lost'),
+                  icon: isWide ? const Icon(Icons.search_off_rounded) : null,
+                ),
+                ButtonSegment<String>(
+                  value: LostFoundItem.typeFound,
+                  label: const Text('Found'),
+                  icon: isWide ? const Icon(Icons.where_to_vote_rounded) : null,
+                ),
+              ],
+              selected: <String>{_selectedType},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  _selectedType = selection.first;
+                });
+                _reloadFeed();
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _searchController,
+              onChanged: (value) {
+                setState(() => _searchQuery = value);
+              },
+              decoration: InputDecoration(
+                hintText: 'Search title, description, or location...',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close_rounded),
+                      )
+                    : null,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  FilterChip(
+                    label: const Text('Open only'),
+                    selected: _openOnly,
+                    onSelected: (selected) {
+                      setState(() => _openOnly = selected);
+                      _reloadFeed();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterDropdownChip(
+                    label: _selectedCategory ?? 'All Categories',
+                    isSelected: _selectedCategory != null,
+                    icon: Icons.category_outlined,
+                    options: LostFoundItem.categories,
+                    allOptionLabel: 'All Categories',
+                    onSelected: (value) {
+                      setState(() => _selectedCategory = value);
+                      _reloadFeed();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterDropdownChip(
+                    label: _selectedLocation ?? 'All Locations',
+                    isSelected: _selectedLocation != null,
+                    icon: Icons.location_on_outlined,
+                    options: LostFoundItem.campusLocations,
+                    allOptionLabel: 'All Locations',
+                    onSelected: (value) {
+                      setState(() => _selectedLocation = value);
+                      _reloadFeed();
+                    },
+                  ),
+                  if (_hasActiveFilters) ...<Widget>[
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(Icons.clear_all_rounded, size: 18),
+                      label: const Text('Reset'),
+                      onPressed: _resetFilters,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildFeedArea() {
+      if (_loadError != null) {
+        return EmptyStateView(
+          icon: Icons.cloud_off_rounded,
+          title: 'Could not load campus feed',
+          message: _loadError!,
+          actionLabel: 'Retry',
+          onAction: _reloadFeed,
+        );
+      }
+
+      if (_isInitialLoading && _loadedItems.isEmpty) {
+        return const Center(child: CircularProgressIndicator());
+      }
+
+      if (allItems.isEmpty && !_hasActiveFilters) {
+        return EmptyStateView(
+          icon: Icons.inventory_2_outlined,
+          title: 'No campus reports yet',
+          message:
+              'Lost something on campus or found someone else\'s belongings? Tap Report Item to post to the feed.',
+          actionLabel: 'Report Item',
+          onAction: _openReportItem,
+        );
+      }
+
+      if (filtered.isEmpty) {
+        return EmptyStateView(
+          icon: Icons.filter_list_off_rounded,
+          title: 'No matching items',
+          message: _hasMore
+              ? 'No matches in the loaded reports yet. Load more older items or adjust your filters.'
+              : 'Try adjusting your search keywords or clearing active filters.',
+          actionLabel: _hasMore ? 'Load More Items' : 'Reset Filters',
+          onAction: _hasMore ? _loadMore : _resetFilters,
+        );
+      }
+
+      return RefreshIndicator(
+        onRefresh: _reloadFeed,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final crossAxisCount = constraints.maxWidth >= 1160
+                ? 4
+                : (constraints.maxWidth >= 760
+                      ? 3
+                      : (constraints.maxWidth >= 520 ? 2 : 1));
+
+            return CustomScrollView(
+              key: const PageStorageKey<String>('student_feed_scroll'),
+              controller: _feedScrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _FeedSummaryBanner(
+                      openLostCount: openLostCount,
+                      openFoundCount: openFoundCount,
+                      resolvedCount: resolvedCount,
+                      campus: widget.user.campus,
+                    ),
+                  ),
+                ),
+                if (crossAxisCount == 1)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverList.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final item = filtered[index];
+                        return _LostFoundItemCard(
+                          item: item,
+                          onTap: () => _openItemDetail(item),
+                        );
+                      },
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverGrid.builder(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        mainAxisExtent: 322,
+                      ),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) {
+                        final item = filtered[index];
+                        return _LostFoundItemCard(
+                          item: item,
+                          onTap: () => _openItemDetail(item),
+                        );
+                      },
+                    ),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    isWide ? 36 : 96,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Center(
+                      child: _hasMore
+                          ? OutlinedButton.icon(
+                              onPressed: _isLoadingMore ? null : _loadMore,
+                              icon: _isLoadingMore
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.expand_more_rounded),
+                              label: Text(
+                                _isLoadingMore
+                                    ? 'Loading more...'
+                                    : 'Load More Items',
+                              ),
+                            )
+                          : Text(
+                              'All ${_loadedItems.length} loaded reports shown',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -359,19 +689,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.travel_explore_rounded,
-                size: 20,
-                color: colorScheme.onPrimaryContainer,
-              ),
-            ),
+            const CampusFindLogo(size: 36),
             const SizedBox(width: 10),
             Flexible(
               child: Column(
@@ -382,10 +700,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                     'CampusFind',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (MediaQuery.sizeOf(context).width >= 860)
+                  if (screenWidth >= 860)
                     Text(
                       widget.user.campus,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -400,10 +719,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         ),
         actions: <Widget>[
           if (isWide) ...<Widget>[
+            const ThemeSwitcherButton(),
             TextButton.icon(
               onPressed: _openMyActivity,
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -414,354 +734,56 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             _AppBarUserChip(
               user: widget.user,
               showName: true,
-              maxNameWidth: MediaQuery.sizeOf(context).width >= 960 ? 120 : 88,
+              maxNameWidth: screenWidth >= 980 ? 128 : 88,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             SignOutButton(authService: widget.authService),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
           ] else ...<Widget>[
+            const ThemeSwitcherButton(compact: true),
             IconButton(
               onPressed: _openMyActivity,
               tooltip: 'My Activity',
-              icon: const Icon(Icons.assignment_ind_outlined),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.assignment_ind_outlined, size: 20),
             ),
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: 2),
               child: RoleBadge(role: widget.user.role),
             ),
             SignOutButton(authService: widget.authService, compact: true),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
           ],
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openReportItem,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Report Item'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1100),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (!isWide)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                    child: _CompactUserStrip(
-                      user: widget.user,
-                      authService: widget.authService,
+      floatingActionButton: isWide
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _openReportItem,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Report Item'),
+            ),
+      body: ThemedBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1320),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (!isWide)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: _CompactUserStrip(
+                        user: widget.user,
+                        authService: widget.authService,
+                      ),
                     ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SegmentedButton<String>(
-                        showSelectedIcon: isWide,
-                        segments: <ButtonSegment<String>>[
-                          ButtonSegment<String>(
-                            value: 'all',
-                            label: const Text('All'),
-                            icon: isWide
-                                ? const Icon(Icons.dynamic_feed_rounded)
-                                : null,
-                          ),
-                          ButtonSegment<String>(
-                            value: LostFoundItem.typeLost,
-                            label: const Text('Lost'),
-                            icon: isWide
-                                ? const Icon(Icons.search_off_rounded)
-                                : null,
-                          ),
-                          ButtonSegment<String>(
-                            value: LostFoundItem.typeFound,
-                            label: const Text('Found'),
-                            icon: isWide
-                                ? const Icon(Icons.where_to_vote_rounded)
-                                : null,
-                          ),
-                        ],
-                        selected: <String>{_selectedType},
-                        onSelectionChanged: (selection) {
-                          setState(() {
-                            _selectedType = selection.first;
-                          });
-                          _reloadFeed();
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _searchController,
-                        onChanged: (value) {
-                          setState(() => _searchQuery = value);
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Search title, description, or location...',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                  tooltip: 'Clear search',
-                                  icon: const Icon(Icons.close_rounded),
-                                )
-                              : null,
-                          isDense: true,
-                          filled: true,
-                          fillColor: colorScheme.surfaceContainerLowest,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: <Widget>[
-                            FilterChip(
-                              label: const Text('Open only'),
-                              selected: _openOnly,
-                              onSelected: (selected) {
-                                setState(() => _openOnly = selected);
-                                _reloadFeed();
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            _FilterDropdownChip(
-                              label: _selectedCategory ?? 'All Categories',
-                              isSelected: _selectedCategory != null,
-                              icon: Icons.category_outlined,
-                              options: LostFoundItem.categories,
-                              allOptionLabel: 'All Categories',
-                              onSelected: (value) {
-                                setState(() => _selectedCategory = value);
-                                _reloadFeed();
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            _FilterDropdownChip(
-                              label: _selectedLocation ?? 'All Locations',
-                              isSelected: _selectedLocation != null,
-                              icon: Icons.location_on_outlined,
-                              options: LostFoundItem.campusLocations,
-                              allOptionLabel: 'All Locations',
-                              onSelected: (value) {
-                                setState(() => _selectedLocation = value);
-                                _reloadFeed();
-                              },
-                            ),
-                            if (_hasActiveFilters) ...<Widget>[
-                              const SizedBox(width: 8),
-                              ActionChip(
-                                avatar: const Icon(
-                                  Icons.clear_all_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('Reset'),
-                                onPressed: _resetFilters,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: Builder(
-                    builder: (context) {
-                      if (_loadError != null) {
-                        return EmptyStateView(
-                          icon: Icons.cloud_off_rounded,
-                          title: 'Could not load campus feed',
-                          message: _loadError!,
-                          actionLabel: 'Retry',
-                          onAction: _reloadFeed,
-                        );
-                      }
-
-                      if (_isInitialLoading && _loadedItems.isEmpty) {
-                        return const Center(
-                          child: CircularProgressIndicator(),
-                        );
-                      }
-
-                      final allItems = _loadedItems;
-                      final openLostCount = allItems
-                          .where((item) => item.isLost && item.isOpen)
-                          .length;
-                      final openFoundCount = allItems
-                          .where((item) => item.isFound && item.isOpen)
-                          .length;
-                      final resolvedCount = allItems
-                          .where((item) => item.isResolved)
-                          .length;
-
-                      final filtered = StudentHomeScreen.filterItems(
-                        allItems,
-                        typeFilter: _selectedType,
-                        categoryFilter: _selectedCategory,
-                        locationFilter: _selectedLocation,
-                        openOnly: _openOnly,
-                        searchQuery: _searchQuery,
-                      );
-
-                      if (allItems.isEmpty && !_hasActiveFilters) {
-                        return EmptyStateView(
-                          icon: Icons.inventory_2_outlined,
-                          title: 'No campus reports yet',
-                          message:
-                              'Lost something on campus or found someone else\'s belongings? Tap Report Item to post to the feed.',
-                          actionLabel: 'Report Item',
-                          onAction: _openReportItem,
-                        );
-                      }
-
-                      if (filtered.isEmpty) {
-                        return EmptyStateView(
-                          icon: Icons.filter_list_off_rounded,
-                          title: 'No matching items',
-                          message: _hasMore
-                              ? 'No matches in the loaded reports yet. Load more older items or adjust your filters.'
-                              : 'Try adjusting your search keywords or clearing active filters.',
-                          actionLabel: _hasMore
-                              ? 'Load More Items'
-                              : 'Reset Filters',
-                          onAction: _hasMore ? _loadMore : _resetFilters,
-                        );
-                      }
-
-                      return RefreshIndicator(
-                        onRefresh: _reloadFeed,
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final crossAxisCount = constraints.maxWidth >= 760
-                                ? 3
-                                : (constraints.maxWidth >= 540 ? 2 : 1);
-
-                            return CustomScrollView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              slivers: <Widget>[
-                                SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    10,
-                                    16,
-                                    10,
-                                  ),
-                                  sliver: SliverToBoxAdapter(
-                                    child: _FeedSummaryBanner(
-                                      openLostCount: openLostCount,
-                                      openFoundCount: openFoundCount,
-                                      resolvedCount: resolvedCount,
-                                      campus: widget.user.campus,
-                                    ),
-                                  ),
-                                ),
-                                if (crossAxisCount == 1)
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      0,
-                                      16,
-                                      16,
-                                    ),
-                                    sliver: SliverList.separated(
-                                      itemCount: filtered.length,
-                                      separatorBuilder: (_, _) =>
-                                          const SizedBox(height: 12),
-                                      itemBuilder: (context, index) {
-                                        final item = filtered[index];
-                                        return _LostFoundItemCard(
-                                          item: item,
-                                          onTap: () => _openItemDetail(item),
-                                        );
-                                      },
-                                    ),
-                                  )
-                                else
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      0,
-                                      16,
-                                      16,
-                                    ),
-                                    sliver: SliverGrid.builder(
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: crossAxisCount,
-                                            mainAxisSpacing: 12,
-                                            crossAxisSpacing: 12,
-                                            mainAxisExtent: 304,
-                                          ),
-                                      itemCount: filtered.length,
-                                      itemBuilder: (context, index) {
-                                        final item = filtered[index];
-                                        return _LostFoundItemCard(
-                                          item: item,
-                                          onTap: () => _openItemDetail(item),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    4,
-                                    16,
-                                    96,
-                                  ),
-                                  sliver: SliverToBoxAdapter(
-                                    child: Center(
-                                      child: _hasMore
-                                          ? OutlinedButton.icon(
-                                              onPressed: _isLoadingMore
-                                                  ? null
-                                                  : _loadMore,
-                                              icon: _isLoadingMore
-                                                  ? const SizedBox(
-                                                      width: 16,
-                                                      height: 16,
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                            strokeWidth: 2,
-                                                          ),
-                                                    )
-                                                  : const Icon(
-                                                      Icons
-                                                          .expand_more_rounded,
-                                                    ),
-                                              label: Text(
-                                                _isLoadingMore
-                                                    ? 'Loading more...'
-                                                    : 'Load More Items',
-                                              ),
-                                            )
-                                          : Text(
-                                              'All ${_loadedItems.length} loaded reports shown',
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+                  buildHeaderControls(compact: !isWide),
+                  const Divider(height: 1),
+                  Expanded(child: buildFeedArea()),
+                ],
+              ),
             ),
           ),
         ),
@@ -979,83 +1001,37 @@ class _FeedSummaryBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isCompact = MediaQuery.sizeOf(context).width < 520;
+    final tokens = CampusThemeTokens.of(context);
 
-    return Container(
-      padding: EdgeInsets.all(isCompact ? 14 : 18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color(0xFF0B2545),
-            Color(0xFF1E3A8A),
-            Color(0xFF0284C7),
-          ],
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: _SummaryStatPill(
+            label: 'Open Lost',
+            count: openLostCount,
+            accent: tokens.statLostAccent,
+            icon: Icons.search_off_rounded,
+          ),
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFF0B2545).withValues(alpha: 0.14),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryStatPill(
+            label: 'Open Found',
+            count: openFoundCount,
+            accent: tokens.statFoundAccent,
+            icon: Icons.where_to_vote_rounded,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(
-                Icons.auto_awesome_rounded,
-                size: 16,
-                color: Colors.white.withValues(alpha: 0.9),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '$campus • Live Lost & Found Pulse',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SummaryStatPill(
+            label: 'Resolved',
+            count: resolvedCount,
+            accent: tokens.statResolvedAccent,
+            icon: Icons.verified_rounded,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _SummaryStatPill(
-                  label: 'Open Lost',
-                  count: openLostCount,
-                  accent: const Color(0xFFFCA5A5),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SummaryStatPill(
-                  label: 'Open Found',
-                  count: openFoundCount,
-                  accent: const Color(0xFF5EEAD4),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SummaryStatPill(
-                  label: 'Resolved',
-                  count: resolvedCount,
-                  accent: const Color(0xFF93C5FD),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1065,45 +1041,120 @@ class _SummaryStatPill extends StatelessWidget {
     required this.label,
     required this.count,
     required this.accent,
+    required this.icon,
   });
 
   final String label;
   final int count;
   final Color accent;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
+    final isCompact = MediaQuery.sizeOf(context).width < 480;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 10 : 12,
+        vertical: isCompact ? 10 : 12,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            '$count',
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              height: 1.05,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: accent,
-              fontWeight: FontWeight.w700,
-            ),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.subtleBorder),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: accent.withValues(alpha: 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
+      child: isCompact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: Icon(icon, size: 14, color: accent),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '$count',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          height: 1.05,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: <Widget>[
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: accent.withValues(alpha: 0.28)),
+                  ),
+                  child: Icon(icon, size: 18, color: accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '$count',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          height: 1.05,
+                        ),
+                      ),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -1128,30 +1179,30 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final item = widget.item;
+
+    final borderColor =
+        _isHovered ? tokens.cardHoverBorder : tokens.subtleBorder;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(18),
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
           border: Border.all(
-            color: _isHovered
-                ? colorScheme.secondary.withValues(alpha: 0.6)
-                : colorScheme.outlineVariant,
+            color: borderColor,
+            width: 1.0,
           ),
           boxShadow: _isHovered
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: colorScheme.primary.withValues(alpha: 0.08),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
+              ? tokens.elevatedShadow
               : const <BoxShadow>[],
         ),
         clipBehavior: Clip.antiAlias,
@@ -1163,12 +1214,16 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                Container(
+                  height: 3.5,
+                  decoration: BoxDecoration(gradient: tokens.brandGradient),
+                ),
                 Stack(
                   children: <Widget>[
                     ItemImageView(
                       imageUrl: item.imageUrl,
                       category: item.category,
-                      height: 116,
+                      height: 132,
                       width: double.infinity,
                       borderRadius: BorderRadius.zero,
                     ),
@@ -1181,6 +1236,17 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                       top: 10,
                       right: 10,
                       child: ItemStatusBadge(status: item.status),
+                    ),
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Opacity(
+                        opacity: 0.92,
+                        child: CampusFindLogo(
+                          size: 22,
+                          tokensOverride: tokens,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1237,7 +1303,7 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                             ),
                             decoration: BoxDecoration(
                               color: colorScheme.primaryContainer.withValues(
-                                alpha: 0.45,
+                                alpha: 0.65,
                               ),
                               borderRadius: BorderRadius.circular(999),
                             ),
@@ -1247,13 +1313,13 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                                 Icon(
                                   Icons.location_on_outlined,
                                   size: 13,
-                                  color: colorScheme.primary,
+                                  color: colorScheme.onPrimaryContainer,
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
                                   item.campusLocation,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
+                                    color: colorScheme.onPrimaryContainer,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -1266,10 +1332,10 @@ class _LostFoundItemCardState extends State<_LostFoundItemCard> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerLow,
+                              color: colorScheme.surfaceContainerLowest,
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: colorScheme.outlineVariant,
+                                color: tokens.subtleBorder,
                               ),
                             ),
                             child: Text(

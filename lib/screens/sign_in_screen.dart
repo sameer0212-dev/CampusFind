@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
+import '../widgets/theme_switcher_button.dart';
 import 'web_sign_in_button.dart';
 
 /// Google Sign-In screen for CampusFind (Air University - Islamabad).
@@ -109,134 +112,122 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
     final bool supportsImperativeAuth = widget.authService.supportsAuthenticate;
 
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[
-              Color(0xFFF6F8FC),
-              Color(0xFFEAF1FF),
-              Color(0xFFF0F9FF),
-            ],
-          ),
-        ),
+      body: ThemedBackdrop(
         child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  elevation: 0,
-                  clipBehavior: Clip.antiAlias,
-                  color: colorScheme.surfaceContainerLowest,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    side: BorderSide(color: colorScheme.outlineVariant),
-                  ),
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: widget.authService.isProcessing,
-                    builder: (context, isServiceProcessing, _) {
-                      final bool busy = _isSigningIn || isServiceProcessing;
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          Container(
-                            padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: <Color>[
-                                  Color(0xFF0B2545),
-                                  Color(0xFF1D4ED8),
-                                  Color(0xFF0EA5E9),
-                                ],
-                              ),
-                            ),
-                            child: Column(
-                              children: <Widget>[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.28,
+          child: Stack(
+            children: <Widget>[
+              const Positioned(
+                top: 12,
+                right: 12,
+                child: ThemeSwitcherButton(outlined: true, iconSize: 20),
+              ),
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Card(
+                      elevation: 0,
+                      clipBehavior: Clip.antiAlias,
+                      color: colorScheme.surfaceContainerLow,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        side: BorderSide(color: tokens.subtleBorder),
+                      ),
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: widget.authService.isProcessing,
+                        builder: (context, isServiceProcessing, _) {
+                          final bool busy = _isSigningIn || isServiceProcessing;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              ThemeHeroSurface(
+                                tokensOverride: tokens,
+                                artworkOverride:
+                                    tokens.assets.effectiveAuthArtwork,
+                                borderRadius: BorderRadius.zero,
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  26,
+                                  24,
+                                  24,
+                                ),
+                                child: Column(
+                                  children: <Widget>[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.16,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.28,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: <Widget>[
+                                          const Icon(
+                                            Icons.school_rounded,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            AppUser.defaultCampus,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      const Icon(
-                                        Icons.school_rounded,
-                                        size: 14,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        AppUser.defaultCampus,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
+                                    const SizedBox(height: 16),
+                                    CampusFindLogo(
+                                      size: 64,
+                                      tokensOverride: tokens,
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Text(
+                                      'CampusFind',
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.headlineMedium
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.5,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Smart Lost & Found Portal for Air University',
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.9,
                                             ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Container(
-                                  width: 66,
-                                  height: 66,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.18),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.3,
-                                      ),
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                     ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.travel_explore_rounded,
-                                    size: 36,
-                                    color: Colors.white,
-                                  ),
+                                  ],
                                 ),
-                                const SizedBox(height: 14),
-                                Text(
-                                  'CampusFind',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.headlineMedium
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.5,
-                                      ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Smart Lost & Found Portal for Air University',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                              ),
                           Padding(
                             padding: const EdgeInsets.all(24),
                             child: Column(
@@ -435,8 +426,10 @@ class _SignInScreenState extends State<SignInScreen> {
                     },
                   ),
                 ),
+                ),
               ),
-            ),
+              ),
+            ],
           ),
         ),
       ),

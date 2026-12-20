@@ -10,9 +10,12 @@ import '../services/auth_service.dart';
 import '../services/claim_service.dart';
 import '../services/item_service.dart';
 import '../services/user_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/claim_review_widgets.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/report_abuse_dialog.dart';
+import '../widgets/theme_switcher_button.dart';
 import 'item_detail_screen.dart';
 import 'role_home_widgets.dart';
 import 'student_home_screen.dart';
@@ -420,6 +423,7 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
         appBar: AppBar(
           title: Text(_isAdmin ? 'CampusFind Admin' : 'CampusFind Moderator'),
           actions: <Widget>[
+            const ThemeSwitcherButton(),
             if (isWide) ...<Widget>[
               TextButton.icon(
                 onPressed: _openCampusFeed,
@@ -448,7 +452,9 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
             ],
           ],
         ),
-        body: SafeArea(
+        body: ThemedBackdrop(
+          intensity: 0.7,
+          child: SafeArea(
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1100),
@@ -590,6 +596,7 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -685,7 +692,7 @@ class _MetricsRow extends StatelessWidget {
             label: 'Pending Claims',
             count: pendingClaimsCount,
             icon: Icons.hourglass_top_rounded,
-            tint: const Color(0xFFEF6C00),
+            tint: CampusThemeTokens.of(context).pendingFg,
           ),
         ),
         const SizedBox(width: 10),
@@ -694,7 +701,7 @@ class _MetricsRow extends StatelessWidget {
             label: 'Resolved Items',
             count: resolvedItemsCount,
             icon: Icons.verified_rounded,
-            tint: const Color(0xFF2E7D32),
+            tint: CampusThemeTokens.of(context).resolvedFg,
           ),
         ),
       ],
@@ -1055,8 +1062,8 @@ class _AbuseReportsTab extends StatelessWidget {
                       report.status.toUpperCase(),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: report.isActionable
-                            ? const Color(0xFFEF6C00)
-                            : const Color(0xFF2E7D32),
+                            ? CampusThemeTokens.of(context).pendingFg
+                            : CampusThemeTokens.of(context).resolvedFg,
                         fontWeight: FontWeight.w800,
                       ),
                     ),

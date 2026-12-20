@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'firebase_options.dart';
 import 'screens/auth_gate.dart';
 import 'services/auth_service.dart';
+import 'theme/app_themes.dart';
+import 'theme/theme_controller.dart';
+import 'theme/theme_registry.dart';
 
 const String _recaptchaWebSiteKey = String.fromEnvironment(
   'RECAPTCHA_WEB_SITE_KEY',
@@ -36,6 +39,11 @@ Future<void> main() async {
     debugPrint('[main] FirebaseAppCheck.activate failed: $e\n$st');
   }
 
+  ThemeRegistry.installFallbackTokens();
+
+  final themeController = ThemeController();
+  await themeController.load();
+
   final authService = AuthService();
   try {
     await authService.initialize();
@@ -43,144 +51,77 @@ Future<void> main() async {
     debugPrint('[main] AuthService.initialize failed: $e\n$st');
   }
 
-  runApp(CampusFindApp(authService: authService));
+  runApp(
+    CampusFindApp(
+      authService: authService,
+      themeController: themeController,
+    ),
+  );
 }
 
-/// Root widget that configures the Air University theme and starts AuthGate.
-class CampusFindApp extends StatelessWidget {
-  CampusFindApp({super.key, AuthService? authService})
-    : authService = authService ?? AuthService();
+/// Root widget that configures the CampusFind Theme Studio and starts AuthGate.
+class CampusFindApp extends StatefulWidget {
+  CampusFindApp({
+    super.key,
+    AuthService? authService,
+    this.themeController,
+  }) : authService = authService ?? AuthService();
 
   final AuthService authService;
+  final ThemeController? themeController;
+
+  @override
+  State<CampusFindApp> createState() => _CampusFindAppState();
+}
+
+class _CampusFindAppState extends State<CampusFindApp> {
+  late final ThemeController _themeController;
+  late final bool _ownsController;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.themeController != null) {
+      _themeController = widget.themeController!;
+      _ownsController = false;
+    } else {
+      _themeController = ThemeController();
+      _ownsController = true;
+      _themeController.load();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsController) {
+      _themeController.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const navyPrimary = Color(0xFF0B2545);
-    const electricIndigo = Color(0xFF2563EB);
-    const skyAccent = Color(0xFF0EA5E9);
-    const softSurface = Color(0xFFF6F8FC);
+    return ThemeScope(
+      controller: _themeController,
+      child: ListenableBuilder(
+        listenable: _themeController,
+        builder: (context, _) {
+          final activeTheme = _themeController.activeTheme;
+          final reduceMotion =
+              MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    final baseScheme = ColorScheme.fromSeed(
-      seedColor: navyPrimary,
-      brightness: Brightness.light,
-    );
-
-    final colorScheme = baseScheme.copyWith(
-      primary: navyPrimary,
-      onPrimary: Colors.white,
-      primaryContainer: const Color(0xFFDBEAFE),
-      onPrimaryContainer: navyPrimary,
-      secondary: electricIndigo,
-      onSecondary: Colors.white,
-      secondaryContainer: const Color(0xFFE0E7FF),
-      onSecondaryContainer: const Color(0xFF1E3A8A),
-      tertiary: skyAccent,
-      onTertiary: Colors.white,
-      tertiaryContainer: const Color(0xFFE0F2FE),
-      onTertiaryContainer: const Color(0xFF0C4A6E),
-      surface: softSurface,
-      onSurface: const Color(0xFF0F172A),
-      onSurfaceVariant: const Color(0xFF475569),
-      surfaceContainerLowest: Colors.white,
-      surfaceContainerLow: const Color(0xFFF1F5FB),
-      surfaceContainer: const Color(0xFFE9EFF8),
-      surfaceContainerHigh: const Color(0xFFE2E8F3),
-      surfaceContainerHighest: const Color(0xFFD9E2EF),
-      outlineVariant: const Color(0xFFDCE3EE),
-    );
-
-    return MaterialApp(
-      title: 'CampusFind',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: softSurface,
-        appBarTheme: AppBarTheme(
-          centerTitle: false,
-          elevation: 0,
-          scrolledUnderElevation: 0.5,
-          backgroundColor: Colors.white.withValues(alpha: 0.92),
-          foregroundColor: colorScheme.onSurface,
-          surfaceTintColor: Colors.transparent,
-          shape: Border(
-            bottom: BorderSide(color: colorScheme.outlineVariant),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: colorScheme.surfaceContainerLowest,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: colorScheme.outlineVariant),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: colorScheme.surfaceContainerLowest,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 14,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: colorScheme.outlineVariant),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: colorScheme.outlineVariant),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: electricIndigo, width: 1.6),
-          ),
-        ),
-        chipTheme: ChipThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          side: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            textStyle: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            side: BorderSide(color: colorScheme.outlineVariant),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            textStyle: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        segmentedButtonTheme: SegmentedButtonThemeData(
-          style: ButtonStyle(
-            shape: WidgetStatePropertyAll<OutlinedBorder>(
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            side: WidgetStatePropertyAll<BorderSide>(
-              BorderSide(color: colorScheme.outlineVariant),
-            ),
-          ),
-        ),
-        snackBarTheme: SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: navyPrimary,
-          contentTextStyle: const TextStyle(color: Colors.white),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
+          return MaterialApp(
+            title: 'CampusFind',
+            debugShowCheckedModeBanner: false,
+            theme: AppThemes.compose(activeTheme),
+            themeAnimationDuration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 320),
+            themeAnimationCurve: Curves.easeInOutCubic,
+            home: AuthGate(authService: widget.authService),
+          );
+        },
       ),
-      home: AuthGate(authService: authService),
     );
   }
 }

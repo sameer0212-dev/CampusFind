@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/item_claim.dart';
+import '../theme/campus_theme_tokens.dart';
 import 'item_badges.dart';
 
 /// Result from [showClaimReviewDialog].
@@ -336,42 +337,51 @@ class ClaimReviewCard extends StatelessWidget {
             ],
             if (claim.isApproved) ...<Widget>[
               const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: claim.handoverConfirmed
-                      ? const Color(0xFFE8F5E9)
-                      : const Color(0xFFFFF8E1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Icon(
-                      claim.handoverConfirmed
-                          ? Icons.verified_rounded
-                          : Icons.qr_code_2_rounded,
-                      size: 16,
-                      color: claim.handoverConfirmed
-                          ? const Color(0xFF2E7D32)
-                          : const Color(0xFFEF6C00),
+              Builder(
+                builder: (context) {
+                  final tokens = CampusThemeTokens.of(context);
+                  final bg = claim.handoverConfirmed
+                      ? tokens.handoverDoneBg
+                      : tokens.handoverPendingBg;
+                  final fg = claim.handoverConfirmed
+                      ? tokens.handoverDoneFg
+                      : tokens.handoverPendingFg;
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        claim.handoverConfirmed
-                            ? 'Physical handover confirmed'
-                            : 'Awaiting physical handover code confirmation',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: claim.handoverConfirmed
-                              ? const Color(0xFF2E7D32)
-                              : const Color(0xFFEF6C00),
-                          fontWeight: FontWeight.w700,
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: fg.withValues(alpha: 0.28)),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          claim.handoverConfirmed
+                              ? Icons.verified_rounded
+                              : Icons.qr_code_2_rounded,
+                          size: 16,
+                          color: fg,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            claim.handoverConfirmed
+                                ? 'Physical handover confirmed'
+                                : 'Awaiting physical handover code confirmation',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: fg,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ],
             if ((claim.isPending && (onApprove != null || onReject != null)) ||

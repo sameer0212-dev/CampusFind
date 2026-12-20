@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/item_badges.dart';
+import '../widgets/theme_switcher_button.dart';
 
 /// Displays the authenticated user's role badge.
 class RoleBadge extends StatelessWidget {
@@ -36,6 +39,7 @@ class RoleBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -124,22 +128,29 @@ class _SignOutButtonState extends State<SignOutButton> {
   }
 }
 
-/// Shared profile card displaying the verified Firestore user profile.
+/// Shared profile card displaying the verified Firestore user profile
+/// and quick access to CampusFind Theme Studio.
 class UserProfileCard extends StatelessWidget {
-  const UserProfileCard({super.key, required this.user});
+  const UserProfileCard({
+    super.key,
+    required this.user,
+    this.showThemeStudioLink = true,
+  });
 
   final AppUser user;
+  final bool showThemeStudioLink;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = CampusThemeTokens.of(context);
 
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        side: BorderSide(color: tokens.subtleBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -199,6 +210,26 @@ class UserProfileCard extends StatelessWidget {
                 icon: Icons.schedule_rounded,
                 label: 'Last Sign-In',
                 value: formatDateTime(user.lastLoginAt!),
+              ),
+            ],
+            if (showThemeStudioLink) ...<Widget>[
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  const CampusFindLogo(size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Active Theme: ${tokens.themeShortName}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const ThemeSwitcherButton(compact: true),
+                ],
               ),
             ],
           ],
@@ -283,7 +314,6 @@ class _ProfileMetaRow extends StatelessWidget {
           '$label:',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(width: 8),
@@ -294,6 +324,7 @@ class _ProfileMetaRow extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
             overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
           ),
         ),
       ],

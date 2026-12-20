@@ -8,6 +8,7 @@ import '../models/lost_found_item.dart';
 import '../services/ai_matching_service.dart';
 import '../services/item_service.dart';
 import '../services/location_service.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/item_image_view.dart';
 import '../widgets/item_location_widgets.dart';
@@ -405,7 +406,9 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Report' : 'Report Item'),
       ),
-      body: SafeArea(
+      body: ThemedBackdrop(
+        intensity: 0.65,
+        child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Center(
@@ -978,6 +981,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

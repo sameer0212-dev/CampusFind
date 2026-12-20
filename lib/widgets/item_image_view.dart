@@ -4,10 +4,11 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/lost_found_item.dart';
+import '../theme/campus_theme_tokens.dart';
 import 'item_badges.dart';
 
 /// Renders an item's image strictly from a safe client-compressed
-/// `data:image/(jpeg|png|webp);base64,...` URI, or a styled category gradient
+/// `data:image/(jpeg|png|webp);base64,...` URI, or a themed category gradient
 /// banner when no valid embedded image is available.
 ///
 /// Arbitrary external network URLs are intentionally blocked to prevent
@@ -73,11 +74,12 @@ class ItemImageView extends StatelessWidget {
   }
 
   Widget _buildCategoryFallback(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final (Color startColor, Color endColor) = _gradientForCategory(
+    final tokens = CampusThemeTokens.of(context);
+    final (Color startColor, Color endColor) = tokens.gradientForCategory(
       category,
-      colorScheme,
     );
+    final cardArt = tokens.assets.effectiveCardArtwork;
+    final patternBuilder = tokens.patternPainterBuilder;
 
     return ClipRRect(
       borderRadius: borderRadius,
@@ -92,33 +94,42 @@ class ItemImageView extends StatelessWidget {
           ),
           borderRadius: borderRadius,
           border: Border.all(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+            color: Colors.white.withValues(alpha: 0.12),
           ),
         ),
         child: Stack(
           children: <Widget>[
-            Positioned(
-              right: compact ? -12 : -24,
-              top: compact ? -12 : -24,
-              child: Container(
-                width: compact ? 48 : 110,
-                height: compact ? 48 : 110,
+            if (cardArt != null)
+              Positioned.fill(
+                child: Image.asset(
+                  cardArt,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            Positioned.fill(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.14),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      startColor.withValues(alpha: cardArt != null ? 0.72 : 1.0),
+                      endColor.withValues(alpha: cardArt != null ? 0.44 : 1.0),
+                    ],
+                  ),
                 ),
               ),
             ),
-            if (!compact)
-              Positioned(
-                left: -20,
-                bottom: -28,
-                child: Container(
-                  width: 90,
-                  height: 90,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.09),
+            if (patternBuilder != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: patternBuilder(
+                      Colors.white.withValues(alpha: 0.18),
+                      Colors.white.withValues(alpha: 0.12),
+                    ),
                   ),
                 ),
               ),
@@ -127,32 +138,45 @@ class ItemImageView extends StatelessWidget {
                   ? Icon(
                       iconForItemCategory(category),
                       size: 30,
-                      color: Colors.white.withValues(alpha: 0.94),
+                      color: Colors.white.withValues(alpha: 0.96),
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
+                            color: Colors.black.withValues(alpha: 0.28),
                             shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.42),
+                            ),
                           ),
                           child: Icon(
                             iconForItemCategory(category),
-                            size: 34,
+                            size: 30,
                             color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          category,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: Colors.white.withValues(alpha: 0.95),
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
-                              ),
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.34),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            category,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                          ),
                         ),
                       ],
                     ),
@@ -161,26 +185,5 @@ class ItemImageView extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static (Color, Color) _gradientForCategory(
-    String category,
-    ColorScheme colorScheme,
-  ) {
-    return switch (category) {
-      'Electronics' => (const Color(0xFF0B2545), const Color(0xFF2563EB)),
-      'ID Cards & Documents' => (
-        const Color(0xFF1E3A5F),
-        const Color(0xFF0EA5E9),
-      ),
-      'Books & Stationery' => (
-        const Color(0xFF312E81),
-        const Color(0xFF4F46E5),
-      ),
-      'Wallets & Bags' => (const Color(0xFF0F172A), const Color(0xFF334155)),
-      'Keys' => (const Color(0xFF134E4A), const Color(0xFF0D9488)),
-      'Accessories' => (const Color(0xFF3B0764), const Color(0xFF7C3AED)),
-      _ => (const Color(0xFF0B2545), colorScheme.primary),
-    };
   }
 }

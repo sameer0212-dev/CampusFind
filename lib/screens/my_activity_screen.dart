@@ -6,6 +6,8 @@ import '../models/item_claim.dart';
 import '../models/lost_found_item.dart';
 import '../services/claim_service.dart';
 import '../services/item_service.dart';
+import '../theme/campus_theme_tokens.dart';
+import '../theme/theme_decorations.dart';
 import '../widgets/item_badges.dart';
 import '../widgets/item_image_view.dart';
 import 'item_detail_screen.dart';
@@ -164,7 +166,9 @@ class _MyActivityScreenState extends State<MyActivityScreen> {
             ],
           ),
         ),
-        body: SafeArea(
+        body: ThemedBackdrop(
+          intensity: 0.75,
+          child: SafeArea(
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
@@ -219,6 +223,7 @@ class _MyActivityScreenState extends State<MyActivityScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -361,7 +366,7 @@ class _MyPostsTab extends StatelessWidget {
                         Icons.gavel_rounded,
                         size: 16,
                         color: pendingCount > 0
-                            ? const Color(0xFFEF6C00)
+                            ? CampusThemeTokens.of(context).pendingFg
                             : colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 6),
@@ -372,7 +377,7 @@ class _MyPostsTab extends StatelessWidget {
                         ),
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: pendingCount > 0
-                              ? const Color(0xFFEF6C00)
+                              ? CampusThemeTokens.of(context).pendingFg
                               : colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w700,
                         ),
@@ -570,7 +575,7 @@ class _MyClaimsTab extends StatelessWidget {
                           ? 'Handover confirmed!'
                           : 'Approved — tap to view your handover code for pickup.',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: const Color(0xFF2E7D32),
+                        color: CampusThemeTokens.of(context).resolvedFg,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
