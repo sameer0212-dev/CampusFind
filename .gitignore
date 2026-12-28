@@ -69,3 +69,5 @@ service-account*.json
 
 # Build output in any project directory
 **/build/
+
+*.pdf

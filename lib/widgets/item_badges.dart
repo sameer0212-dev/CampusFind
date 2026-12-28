@@ -273,6 +273,58 @@ class HelperBadge extends StatelessWidget {
   }
 }
 
+/// Compact pill displaying a user's karma points (and optionally returned count).
+class KarmaBadge extends StatelessWidget {
+  const KarmaBadge({
+    super.key,
+    required this.points,
+    this.returnedCount,
+    this.compact = false,
+  });
+
+  final int points;
+  final int? returnedCount;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final label = returnedCount != null && !compact
+        ? '$points pts · $returnedCount returned'
+        : '$points pts';
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 10,
+        vertical: compact ? 3 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.stars_rounded,
+            size: compact ? 12 : 14,
+            color: colorScheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: colorScheme.onSecondaryContainer,
+              fontSize: compact ? 10.5 : 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Badge shown for Faculty Member accounts.
 class FacultyBadge extends StatelessWidget {
   const FacultyBadge({super.key, this.compact = false});

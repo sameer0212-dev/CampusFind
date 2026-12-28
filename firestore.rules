@@ -528,7 +528,8 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /claims/{claimId} {
       allow read: if isAirUniversityUser()
-          && (resource.data.claimantUid == request.auth.uid
+          && (resource == null
+              || resource.data.claimantUid == request.auth.uid
               || resource.data.posterUid == request.auth.uid
               || isModeratorOrAdmin());
 

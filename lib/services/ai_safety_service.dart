@@ -164,7 +164,7 @@ Review this FOUND item submission:
 - Verification Question: "$verificationQuestion"
 
 Check two things:
-1. Does the public description contain a home address, bank/IBAN/Easypaisa/JazzCash account number, hostel room with full name, or password/PIN?
+1. Does the public description contain ANY sensitive personal/financial info—such as a CNIC / national ID number (even partial or incomplete), credit/debit card number, phone number, home address, bank/IBAN/Easypaisa/JazzCash account number, hostel room with full name, or password/PIN?
 2. If a verification question is provided, can someone answer it JUST by looking at the uploaded photo (if attached) or reading the public description? Specifically catch giveaway questions on ID/Student Card posts (e.g., "What is your name?" or "What is your reg ID?" when visible on the card).
 
 Return ONLY a valid JSON object:

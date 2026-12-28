@@ -853,6 +853,8 @@ class _AppBarUserChip extends StatelessWidget {
             ),
           ],
           const SizedBox(width: 6),
+          KarmaBadge(points: user.points, compact: true),
+          const SizedBox(width: 6),
           RoleBadge(role: user.role),
         ],
       ),
@@ -893,6 +895,12 @@ class _CompactUserStrip extends StatelessWidget {
             ),
             overflow: TextOverflow.ellipsis,
           ),
+        ),
+        const SizedBox(width: 8),
+        KarmaBadge(
+          points: user.points,
+          returnedCount: user.returnedCount,
+          compact: true,
         ),
       ],
     );

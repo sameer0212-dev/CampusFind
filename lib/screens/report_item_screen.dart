@@ -341,45 +341,45 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         ? _verificationAnswerController.text.trim()
         : '';
 
-    if (_selectedType == LostFoundItem.typeFound) {
-      final violations = PrivacyValidator.findViolations(
-        '${_titleController.text}\n${_descriptionController.text}',
+    final violations = PrivacyValidator.findViolations(
+      '${_titleController.text}\n${_descriptionController.text}',
+    );
+    if (violations.isNotEmpty) {
+      setState(() {
+        _isSubmitting = false;
+        _submitError =
+            'Privacy block: ${violations.join(' ')} Please remove sensitive details before posting.';
+      });
+      return;
+    }
+
+    if (privateQuestion.isNotEmpty || _descriptionController.text.trim().isNotEmpty) {
+      final quality = await _aiSafetyService.checkVerificationQuality(
+        category: _selectedCategory ?? 'Other',
+        description: _descriptionController.text.trim(),
+        verificationQuestion: privateQuestion,
+        imageBytes: _selectedImageBytes,
       );
-      if (violations.isNotEmpty) {
+      if (!mounted) return;
+      if (quality.hasSensitiveText) {
         setState(() {
           _isSubmitting = false;
-          _submitError =
-              'Privacy block: ${violations.join(' ')} Please remove sensitive details before posting.';
+          _submitError = quality.textReason.isNotEmpty
+              ? 'Privacy block: ${quality.textReason}'
+              : 'Privacy block: Remove sensitive personal/financial info from the description.';
         });
         return;
       }
-
-      if (privateQuestion.isNotEmpty || _descriptionController.text.trim().isNotEmpty) {
-        final quality = await _aiSafetyService.checkVerificationQuality(
-          category: _selectedCategory ?? 'Other',
-          description: _descriptionController.text.trim(),
-          verificationQuestion: privateQuestion,
-          imageBytes: _selectedImageBytes,
-        );
-        if (!mounted) return;
-        if (quality.hasSensitiveText) {
-          setState(() {
-            _isSubmitting = false;
-            _submitError = quality.textReason.isNotEmpty
-                ? 'Privacy block: ${quality.textReason}'
-                : 'Privacy block: Remove sensitive personal/financial info from the description.';
-          });
-          return;
-        }
-        if (quality.isSpoilable && privateQuestion.isNotEmpty) {
-          setState(() {
-            _isSubmitting = false;
-            _submitError = quality.suggestion.isNotEmpty
-                ? 'Weak verification question: ${quality.suggestion}'
-                : 'Your verification question can be answered from the photo or description. Please make it harder to guess.';
-          });
-          return;
-        }
+      if (_selectedType == LostFoundItem.typeFound &&
+          quality.isSpoilable &&
+          privateQuestion.isNotEmpty) {
+        setState(() {
+          _isSubmitting = false;
+          _submitError = quality.suggestion.isNotEmpty
+              ? 'Weak verification question: ${quality.suggestion}'
+              : 'Your verification question can be answered from the photo or description. Please make it harder to guess.';
+        });
+        return;
       }
     }
 

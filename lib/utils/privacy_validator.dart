@@ -4,6 +4,10 @@ class PrivacyValidator {
   PrivacyValidator._();
 
   static final RegExp _cnicRegex = RegExp(r'\b\d{5}-?\d{7}-?\d\b');
+  static final RegExp _labeledCnicRegex = RegExp(
+    r'\bcnic\b[^0-9\n]{0,20}\d[\d -]{6,15}',
+    caseSensitive: false,
+  );
   static final RegExp _cardNumberRegex = RegExp(r'\b(?:\d[ -]*?){13,16}\b');
   static final RegExp _expiryRegex = RegExp(
     r'\b(0[1-9]|1[0-2])\/?([0-9]{2}|[0-9]{4})\b',
@@ -26,8 +30,8 @@ class PrivacyValidator {
 
     final violations = <String>[];
 
-    if (_cnicRegex.hasMatch(trimmed)) {
-      violations.add('CNIC number detected (remove 13-digit CNIC).');
+    if (_cnicRegex.hasMatch(trimmed) || _labeledCnicRegex.hasMatch(trimmed)) {
+      violations.add('CNIC number detected (remove CNIC digits).');
     }
     if (_cardNumberRegex.hasMatch(trimmed)) {
       violations.add('Credit/debit card number detected.');

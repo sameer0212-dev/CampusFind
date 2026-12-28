@@ -656,6 +656,12 @@ class _StaffRoleBanner extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(width: 8),
+            KarmaBadge(
+              points: user.points,
+              returnedCount: user.returnedCount,
+              compact: true,
+            ),
           ],
         ),
       ),
